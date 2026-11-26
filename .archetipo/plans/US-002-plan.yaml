@@ -1,0 +1,1861 @@
+schema: archetipo/plan/v2
+spec_code: US-002
+body: |-
+  # US-002: Cancello 2 - stabilire quali primitive di identità ed eventi reggono per classe di volume — Piano di implementazione
+
+  **Generato da:** Team di pianificazione ARchetipo
+  **Data:** 2026-11-17
+
+  ---
+
+  ## Spec
+
+  **Epica:** EP-001 — Tappa 0 - Cancelli tecnici
+  **Priorità:** HIGH | **Punti:** 5 | **Ambito:** MVP
+
+  **Storia utente**
+
+  Come Leonardo, architetto di iMAGE Surfer, voglio provare le primitive di identità del sistema e il comportamento degli eventi su APFS locale, volume esterno, cartella sincronizzata e volume di rete, incluso cosa accade a smontaggio, rimontaggio e cronologia degli eventi non più disponibile, così che ADR-011, ADR-012 e la matrice dei casi di FR-054 siano confermati oppure emendati con esiti misurati, e che ogni classe di volume il cui supporto va dichiarato **limitato** sia nominata prima di costruire il catalogo.
+
+  **Criteri di accettazione**
+
+  - AC-1 — `Spikes/02-fsevents-identity/` con la procedura di configurazione dei quattro tipi di volume di prova, eseguibile da un altro sviluppatore; il documento dichiara il servizio di sincronizzazione e il protocollo di rete usati; i volumi non sono versionati.
+  - AC-2 — `RESULT.md` pubblica una tabella con una riga per primitiva provata (identificatore di risorsa, di documento, di volume, bookmark persistente) e una colonna per classe di volume; ogni cella dice se l'identità sopravvive a rinomina, spostamento nello stesso volume, spostamento tra volumi, smontaggio e rimontaggio, con prove eseguite e riuscite.
+  - AC-3 — per ogni classe, cosa riceve l'osservatore a smontaggio e a rimontaggio, se l'identificatore d'evento persistito e legato al volume resta applicabile, e cosa si osserva quando la cronologia non è più disponibile.
+  - AC-4 — per ogni classe, il meccanismo di aggiornamento adottato (notifiche, riconciliazione periodica, aggiornamento manuale) con la misura che lo giustifica, e l'elenco delle classi da dichiarare **limitate**.
+  - AC-5 — il comportamento misurato dei file non materializzati su volume di rete e cartella sincronizzata: se enumerazione e lettura dei metadati provocano un trasferimento, e come il file è distinguibile senza scaricarlo.
+  - AC-6 — l'esito su ADR-011 e ADR-012, ciascuno **confermato** o **emendato** con il testo di sostituzione, e la matrice di FR-054 ripubblicata riga per riga: confermata, spostata o aggiunta.
+  - AC-7 — una primitiva o una classe che non regge è registrata come **non supportata**, o limitata, con la prova; nessuna primitiva non misurata sostituisce una che ha fallito.
+
+  **Fuori ambito.** L'osservatore e il riconciliatore del pacchetto `Catalog/`, gli stati di freschezza nell'interfaccia, la pubblicazione della matrice di FR-054 dentro l'applicazione, il sidecar e gli altri tre cancelli. Il banco misura primitive ed eventi, non costruisce il componente.
+
+  ---
+
+  ## Soluzione tecnica
+
+  Il cancello è uno **spike di verifica**, non una funzione: il suo prodotto è una serie di tabelle di esiti misurati e un esito scritto su ADR-011 e ADR-012. Nasce sotto `Spikes/02-fsevents-identity/` come pacchetto SwiftPM **isolato e usa-e-getta**, senza dipendenze esterne e senza dipendenze da `Spikes/01-scale-memory/` o `Spikes/04-crash-recovery/`. Le parti riprese — il blocco del plugin delle macro di Swift Testing, `HostFingerprint`, gli helper di lettura di `RESULT.md` nei test — si **copiano**, non si importano.
+
+  **La verità del cancello è l'osservazione ripetuta sul volume reale.** Ogni cella di `RESULT.md` viene da prove eseguite sul volume della classe, ripetute, registrate nel JSON versionato e ricondotte al documento da un test. Una primitiva che su una classe non esiste si registra come `non-disponibile`: non viene sostituita da un'altra per chiudere la cella (AC-7).
+
+  ### Classi di volume e loro realizzazione
+
+  Le scelte di realizzazione sono state fissate con l'utente durante la pianificazione, il 2026-11-17.
+
+  | Classe (`VolumeClass`) | Colonna di `RESULT.md` | Realizzazione | Radice delle prove |
+  |---|---|---|---|
+  | `apfs-local` | APFS locale | directory sul volume dati interno | `Spikes/02-fsevents-identity/.data/local/spike02/` |
+  | `external-apfs` | Esterno APFS | partizione APFS `SPIKE02APFS` di un **disco USB fisico dedicato**: disco rigido, SSD o chiavetta | `/Volumes/SPIKE02APFS/spike02/` |
+  | `external-exfat` | Esterno ExFAT | partizione ExFAT `SPIKE02EXFAT` dello stesso disco | `/Volumes/SPIKE02EXFAT/spike02/` |
+  | `sync-gdrive` | Cartella sincronizzata | **Google Drive per desktop**, account personale, File Provider in modalità streaming | `~/Library/CloudStorage/GoogleDrive-<account>/My Drive/iMAGE-Surfer-Spike02/` |
+  | `network-smb` | Volume di rete | **SMB in loopback**: Condivisione file di macOS su una cartella dedicata, montata da `127.0.0.1` | `.data/mnt-smb/spike02/`; cartella condivisa `.data/smb-share/` |
+
+  - **Due colonne per il volume esterno.** La sonda della baseline mostra che ExFAT non ha identificatori persistenti (`volumeSupportsPersistentIDs = false`, `fileIdentifier = nil`) mentre APFS sì. ExFAT è il formato tipico di schede e dischi portatili: misurare il solo APFS nasconderebbe proprio il caso che può portare a un supporto limitato. Le due partizioni stanno sullo stesso disco fisico, partizionato una volta dalla procedura.
+  - **Il volume esterno è fisico, per scelta dell'utente.** Le guardie rifiutano un'immagine disco come classe esterna, così `RESULT.md` non può attribuire alla classe esterna un volume virtuale. Il controllo si fa sul **disco fisico** che ospita il volume, non sul volume: la sonda del 2026-11-26 mostra che il volume non ha la chiave `VirtualOrPhysical` e che il contenitore APFS è sempre `Virtual`, anche sul disco interno. Va bene un disco rigido, un SSD o una chiavetta: identità ed eventi dipendono dal file system e dal collegamento esterno, non dal supporto. Le immagini disco restano lo strumento dei soli **test dello strumento**; un'eccezione esplicita per i test (`FSBENCH_TEST_ALLOW_VIRTUAL=1`) marca la misura come `testOnly`, e una misura `testOnly` non si può versionare.
+  - **Il loopback SMB rende deterministica la «modifica da un altro client».** Scrivere direttamente nella cartella condivisa `.data/smb-share/`, e non attraverso il montaggio, è ciò che il client vede come modifica di un altro client. Inoltre il traffico SMB passa solo da `lo0`, i cui contatori misurano i trasferimenti di AC-5.
+  - **Google Drive vive sul volume dati interno.** La sonda mostra che `My Drive` ha lo stesso UUID di volume e lo stesso archivio FSEvents di `apfs-local`: la differenza della classe sta nel File Provider (file `dataless`, scritture del servizio), non nel volume. Per questo lo spostamento «tra volumi» di `sync-gdrive` va verso `external-apfs`. In baseline l'app Google Drive **non è in esecuzione**: la procedura la avvia e verifica l'accesso.
+  - **Nessun contenuto dei volumi è versionato.** `.data/` e `runs/` sono già esclusi da `.gitignore` (righe 110-111); il disco USB e la cartella Drive stanno fuori dal repository. Anche `.data/volumes.json`, che contiene il percorso con l'account Drive, non è versionato.
+
+  ### Pacchetto
+
+  - `Package.swift`: `name: "FSEventsIdentitySpike"`, `platforms: [.macOS(.v15)]`, modalità Swift 6 su tutti i target, blocco `-plugin-path` di Swift Testing copiato da Spike 04.
+  - Target: `ProbeKit` (libreria), `fsbench` (eseguibile, un sottocomando per azione), `ProbeKitTests` (Swift Testing; dipende anche da `fsbench`, così `swift test` ricostruisce il binario usato dai test sul binario reale).
+  - Codice **sincrono**, come Spike 04. I callback FSEvents arrivano su una `DispatchQueue` dedicata e si raccolgono sotto `NSLock` in un registratore `@unchecked Sendable`; ogni attesa è un ciclo con scadenza esplicita.
+  - Fixture versionate minime in `fixtures/`: `IMG_0001.jpg` (JPEG 64×48 con `DateTimeOriginal` EXIF), `IMG_0001.xmp` (sidecar con `xmp:Rating` 3) e `MANIFEST.json` con SHA-256 e dimensione. La convenzione `<radice>.xmp` è della sola fixture: il nome del sidecar appartiene al cancello n°3. I file da circa 1 MB delle prove di AC-5 si generano al momento e non si versionano.
+  - `FSBENCH_DATA_DIR` sostituisce `.data/` e `FSBENCH_RUNS_DIR` sostituisce `runs/` quando sono impostate: i test non toccano mai la configurazione né le esecuzioni reali.
+
+  ### Guardie
+
+  Il banco crea, rinomina e cancella **solo** sotto la radice di prova della classe, e si rifiuta di agire se:
+
+  - `apfs-local`: la radice non sta sotto `<dati>/local/` o il file system non è `apfs`;
+  - `external-*`: il nome del volume non è `SPIKE02APFS` / `SPIKE02EXFAT`, oppure il formato non è quello atteso, oppure il **disco fisico** ha `Internal = true` o `BusProtocol = Disk Image`. Il disco fisico si raggiunge con `diskutil info -plist`: per APFS da `APFSPhysicalStores[0].APFSPhysicalStore` e poi `ParentWholeDisk`, per ExFAT direttamente da `ParentWholeDisk`;
+  - `sync-gdrive`: la radice non ha la forma `~/Library/CloudStorage/GoogleDrive-*/My Drive/iMAGE-Surfer-Spike02`;
+  - `network-smb`: `statfs.f_fstypename ≠ smbfs`, `volumeIsLocal ≠ false`, oppure un file marcatore scritto attraverso il montaggio non compare nella cartella condivisa.
+
+  La cancellazione di una partizione (provocazione H2) richiede in più l'opzione `--consenti-cancellazione` e riverifica la guardia subito prima di `diskutil eraseVolume`.
+
+  ### Smontaggio e rimontaggio per classe
+
+  | Classe | Smontaggio | Rimontaggio | Nota |
+  |---|---|---|---|
+  | `apfs-local` | — | — | **non applicabile**: volume dati di sistema, non smontabile; la cella lo dice con il motivo |
+  | `external-*` | `diskutil unmount <punto>` | `diskutil mount <DeviceIdentifier>`, letto prima dello smontaggio | più una prova **manuale** di estrazione senza espulsione, 3 ripetizioni |
+  | `network-smb` | `diskutil unmount <punto>` | `NetFSMountURLSync` con `kNetFSMountAtMountDirKey = true` su `.data/mnt-smb` | password da `SPIKE02_SMB_PASSWORD` o da `getpass`, mai su riga di comando né su disco |
+  | `sync-gdrive` | chiusura dell'app (`osascript -e 'quit app "Google Drive"'`, attesa che `pgrep -x "Google Drive"` sia vuoto, ≤ 30 s) | `open -a "Google Drive"` e attesa che la radice sia leggibile, ≤ 120 s | **analogo dichiarato**, non uno smontaggio: è il «servizio di sincronizzazione non disponibile» di ADR-012, e `RESULT.md` lo etichetta così |
+
+  ### Primitive di identità (AC-2)
+
+  Si provano cinque primitive. Ogni lettura è preceduta da `removeAllCachedResourceValues()`.
+
+  | Primitiva | Lettura | «Sopravvive» se |
+  |---|---|---|
+  | identificatore di risorsa | `fileResourceIdentifierKey` | `isEqual` fra prima e dopo, nello stesso processo |
+  | identificatore di file | `fileIdentifierKey` (inode) | stesso valore. È una riga **in più** rispetto alle quattro di AC-2, perché ADR-011 nasce proprio dalla critica a `volume + inode` |
+  | identificatore di documento | `documentIdentifierKey`, dopo `chflags(UF_TRACKED)` alla creazione | stesso valore non nullo |
+  | identificatore di volume | `volumeUUIDStringKey` | stesso UUID |
+  | bookmark persistente | `bookmarkData()` prima; `URL(resolvingBookmarkData:options: [.withoutUI, .withoutMounting], …)` dopo | risolve al nuovo percorso atteso, e il file risolto ha il digest originale |
+
+  - **Verdetti.** Ognuno vale `sopravvive`, `perso`, `non-disponibile` (primitiva già nulla prima dello scenario) oppure `non-applicabile` (scenario impossibile sulla classe), con il motivo.
+  - **`UF_TRACKED`.** La sonda mostra che senza il flag l'identificatore di documento è sempre `nil`; con il flag sopravvive a `replaceItemAt`, mentre l'inode cambia. Il flag è una **scrittura di metadati sul file dell'utente**: `RESULT.md` ne dichiara il costo accanto a FR-047. `sys/stat.h` dichiara inoltre che per i file con `UF_TRACKED` non si emettono più notifiche di eliminazione o rinomina. Le prove sugli eventi usano quindi file **senza** il flag, e la prova E07 misura che cosa il flag toglie agli eventi.
+  - **Scenari**, 5 ripetizioni per cella, eseguiti dal processo del banco:
+    - `A1-rename` — rinomina nella stessa cartella;
+    - `A2-move-same-volume` — spostamento in `altra/` sullo stesso volume;
+    - `A3-move-cross-volume` — spostamento verso la classe di destinazione: `external-apfs` per tutte le classi, `apfs-local` per `external-apfs`. Se la destinazione non è configurata, la cella è `non-applicabile`;
+    - `A4-unmount-remount` — il ciclo della tabella precedente; per `sync-gdrive` è l'analogo dichiarato;
+    - `A5-unplug` — solo per gli esterni, manuale, 3 ripetizioni: estrazione senza espulsione e ricollegamento.
+  - Per `sync-gdrive` il campione «dopo» si legge due volte, subito e dopo 15 s di assestamento del File Provider. Il verdetto usa il secondo, e il JSON li registra entrambi.
+
+  ### Prove della matrice di FR-054 (AC-6)
+
+  C'è una prova per ogni riga della matrice, ripetuta 5 volte per classe. Ogni prova copia la coppia della fixture con un nome univoco e imposta `UF_TRACKED` sull'immagine. Le operazioni marcate «altro processo» le esegue un processo figlio, `fsbench external-op <op> …`, che fa le veci di un'altra applicazione.
+
+  | Riga di FR-054 | Livello PRD | Prova | Chi agisce | Operazione |
+  |---|---|---|---|---|
+  | 1 | supportato | `M01-app-rename-move` | banco | rinomina la coppia, poi la sposta in `altra/` |
+  | 2 | supportato | `M02-ext-rename-pair` | altro processo | rinomina immagine e sidecar nella cartella |
+  | 3 | supportato | `M03-ext-move-pair` | altro processo | sposta la coppia in `altra/` |
+  | 4 | supportato | `M04a-ext-safe-save-cocoa`, `M04b-ext-safe-save-posix` | altro processo | sostituzione atomica dell'immagine con `replaceItemAt`, oppure scrittura di un temporaneo e `rename(2)` sopra; sidecar intatto |
+  | 5 | supportato | `M05-ext-copy-pair` | altro processo | copia la coppia in `copia/` |
+  | 6 | non supportato | `M06-ext-move-image-alone` | altro processo | sposta la sola immagine in `altra/` |
+  | 7 | non supportato | `M07-ext-move-image-cross-volume` | altro processo | sposta la sola immagine sul volume di destinazione |
+  | 8 | non supportato | `M08a-ext-modify-in-place`, `M08b-ext-modify-atomic` | altro processo | cambia il contenuto dell'immagine dopo aver rimosso il sidecar, sul posto oppure per sostituzione atomica |
+  | 9 | best-effort | `M09-ext-move-between-indexed` | altro processo | sposta l'immagine senza sidecar da `indicizzata-a/` a `indicizzata-b/` |
+  | 10 | best-effort, segnalato | `M10-ext-orphan-sidecar` | altro processo | porta l'immagine sul volume di destinazione; il sidecar resta |
+
+  Ogni prova registra il verdetto di ogni primitiva e `sidecarAccanto`, cioè se esiste `<radice-nuova>.xmp` accanto all'immagine. Per M05 registra anche se la copia ha identificatori **distinti** dall'originale.
+
+  ### Livello misurato di una riga: regola dichiarata prima della misura
+
+  `MatrixRule.level(trial:combination:)` è una funzione pura. Le regole si applicano in ordine:
+
+  1. **supportato** se in **tutte** le ripetizioni l'associazione è recuperabile per via **diretta**: il sidecar è accanto all'immagine, oppure almeno una primitiva della combinazione adottata `sopravvive`. Per M05 la copia deve inoltre avere identificatori distinti dall'originale;
+  2. **best-effort** se la via diretta riesce in almeno una ripetizione ma non in tutte;
+  3. **non supportato** altrimenti.
+
+  Una primitiva `non-disponibile` non conta mai come via diretta (AC-7).
+
+  Una riga di `RESULT.md` è `confermata` se il livello misurato coincide con quello del PRD su tutte le classi, `spostata` altrimenti, con il livello per classe. Le prove M04 e M08 hanno due varianti: la riga prende il livello **peggiore** delle due, e ogni variante con un esito diverso dall'altra diventa una riga `aggiunta`. Allo stesso modo diventa `aggiunta` ogni caso emerso dalla misura e non previsto dal PRD, per esempio un esito che separa APFS da ExFAT nella stessa riga. Le righe 9 e 10 misurano la via diretta; il recupero per contenuto di FR-055, che non dipende da queste primitive, resta il livello del PRD quando la via diretta non regge, e `RESULT.md` lo scrive come tale.
+
+  **Combinazione adottata (ADR-011).** È l'insieme **minimo** di primitive che massimizza il numero di celle (prova × classe) al livello `supportato`. A parità vince l'insieme con meno primitive, poi quello senza l'identificatore di documento, perché richiede `UF_TRACKED`. La calcola `IdentityCombination.best(trials:)`, funzione pura, sugli esiti misurati: il piano fissa la regola, non la risposta.
+
+  ### Eventi (AC-3)
+
+  `EventRecorder` crea un `FSEventStream` sulla radice della classe con i flag `FileEvents | NoDefer | WatchRoot | UseCFTypes | UseExtendedData`, latenza 0,05 s, su una `DispatchQueue` dedicata. Per ogni evento registra:
+
+  - il percorso;
+  - i flag decodificati per nome;
+  - l'`eventId`;
+  - l'identificatore di file dei dati estesi;
+  - l'istante monotono di arrivo.
+
+  Nelle prove di smontaggio un secondo flusso osserva il genitore del punto di montaggio.
+
+  | Prova | Ripetizioni | Che cosa misura |
+  |---|---|---|
+  | `E01-local-write` | 5 | creazione, rinomina, modifica ed eliminazione eseguite dal banco: consegna sì/no, e latenza fra la fine dell'operazione e il primo evento corrispondente |
+  | `E02-other-process` | 5 | le stesse operazioni eseguite da `fsbench external-op` |
+  | `E03-other-client` | 5 SMB; 3 Drive, manuali | SMB: scrittura diretta in `.data/smb-share/`. Drive: rinomina eseguita dal revisore nel sito web di Google Drive con `fsbench remote-change`, attesa ≤ 120 s. APFS ed esterni: `non-applicabile`, perché c'è un solo Mac |
+  | `E04-unmount-remount` | 5, più 3 manuali di estrazione per gli esterni | i flag ricevuti a smontaggio e a rimontaggio sui due flussi, e se il flusso già aperto consegna ancora un evento dopo il rimontaggio |
+  | `E05-persisted-id` | 5 | si salvano `FSEventsCopyUUIDForDevice` e l'ultimo `eventId`; si ferma il flusso; si fanno 3 modifiche, con un ciclo di smontaggio in mezzo per esterni e SMB; si apre un nuovo flusso con `sinceWhen` uguale all'id salvato. L'id persistito è **applicabile** solo se l'UUID dell'archivio è invariato e le 3 modifiche arrivano prima di `HistoryDone` |
+  | `E06-history-unavailable` | 3 | **H1**, ogni classe: riproduzione da `sinceWhen = 1`, più vecchio della cronologia conservata. **H2**, solo esterni: `diskutil eraseVolume` della partizione e riproduzione con id e UUID salvati prima; è distruttiva, va eseguita per ultima e richiede `--consenti-cancellazione`. **H3**, SMB: l'archivio assente (UUID nullo) osservato direttamente |
+  | `E07-tracked-rename` | 5 | rinomina ed eliminazione di un file con `UF_TRACKED`: eventi consegnati o no |
+
+  - L'attesa di un evento scade dopo 10 s, 30 s per `sync-gdrive` e 120 s per le prove manuali. Una scadenza è un esito, `consegnato=no`, non un errore.
+  - `FSEventsPurgeEventsForDeviceUpToEventId` richiede `root` e **non** si usa. `RESULT.md` lo dichiara fra i limiti.
+
+  ### File non materializzati e trasferimenti (AC-5)
+
+  Le prove riguardano `sync-gdrive` e `network-smb`. Per le altre classi la cella è `non-applicabile`, perché i file sono sempre locali.
+
+  - **Preparazione** (`fsbench dataless prepare`): 24 JPEG di rumore 1200×900 con EXIF, qualità 0,9, circa 1 MB ciascuno, in `dataless/`.
+    - **Drive.** Il banco attende il caricamento con `ubiquitousItemIsUploadedKey`; se la chiave non risponde, chiede una conferma manuale al revisore. Poi chiama `FileManager.evictUbiquitousItem(at:)`. Se l'API fallisce, stampa l'istruzione manuale (Finder, «Rimuovi download» su `dataless/`) e attende al massimo 600 s che tutti i file abbiano `SF_DATALESS`. Il metodo usato si registra nel JSON.
+    - **SMB.** I file si scrivono direttamente nella cartella condivisa: il client non li ha mai letti.
+  - **Operazioni**, ciascuna su 3 file dedicati, nell'ordine:
+    - `O0-idle` — controllo del rumore: nessuna operazione, per la stessa durata;
+    - `O1-enumerate` — enumeratore con nome, dimensione, data di modifica, `contentType`, `fileIdentifier`, `isUbiquitousItem`, `ubiquitousItemDownloadingStatus`;
+    - `O2-stat` — `lstat` più i metadati del file system;
+    - `O3-type` — `contentType` e `localizedTypeDescription`;
+    - `O4-bookmark` — creazione del bookmark;
+    - `O5-image-metadata` — `CGImageSourceCopyPropertiesAtIndex` con `kCGImageSourceShouldCache = false`;
+    - `O6-read-content` — lettura integrale. È il **controllo positivo**: deve risultare trasferito, altrimenti l'oracolo è cieco e la misura non vale.
+  - **Oracoli.**
+    - **Drive.** `SF_DATALESS` (`0x40000000` in `st_flags`) ancora impostato dopo l'operazione significa nessun trasferimento; azzerato significa trasferito. Per ogni operazione da O1 a O6 si prova inoltre un file con `setiopolicy_np(3, 1, 1)`, cioè `IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES`, `IOPOL_SCOPE_THREAD`, `IOPOL_MATERIALIZE_DATALESS_FILES_OFF`: se l'operazione fallisce, l'errore prova che richiederebbe il contenuto.
+    - **SMB.** Prima di ogni operazione il volume si rimonta, per avere la cache fredda. I contatori di byte in ingresso di `lo0` si leggono con `getifaddrs` subito prima e subito dopo. L'operazione è `trasferito` se il delta, al netto della mediana di `O0-idle`, è almeno il 50% della dimensione del file.
+  - **Distinguibilità senza scaricare**, su un file non toccato: `SF_DATALESS`, `st_blocks == 0`, `ubiquitousItemDownloadingStatus`, `isUbiquitousItem`, dimensione logica. Per SMB il segnale è di classe (`volumeIsLocal = false`): nessun file è locale, e `RESULT.md` lo dice invece di inventare un segnale per file.
+
+  ### Costo di enumerazione e meccanismo di aggiornamento (AC-4)
+
+  - **Enumerazione.** In `enum/` si mettono 1.000 copie della fixture piccola. Si eseguono 5 enumerazioni con le chiavi del catalogo (`nameKey`, `fileSizeKey`, `contentModificationDateKey`, `contentTypeKey`, `fileIdentifierKey`), senza discendere nelle sottocartelle, e se ne misurano p50 e p95 in ms. Per SMB il volume si rimonta prima di ogni ripetizione.
+  - **Regola.** `MechanismRule.decide(stats:)` è una funzione pura, con le soglie fissate qui:
+
+    | Meccanismo | Condizione |
+    |---|---|
+    | `notifiche` | E01 ed E02 consegnati al 100%; E03 al 100% o non applicabile; E05 applicabile |
+    | `notifiche+riconciliazione-periodica` | E01 ed E02 al 100%, ma E03 sotto il 100% o E05 non applicabile; enumerazione p95 ≤ 600 ms |
+    | `riconciliazione-periodica` | E01 o E02 sotto il 100%; enumerazione p95 ≤ 600 ms |
+    | `aggiornamento-manuale` | ogni altro caso |
+
+    Il periodo dichiarato è 30 s. La soglia di 600 ms per 1.000 file tiene la riconciliazione periodica entro il 2% del periodo.
+  - **Supporto limitato.** Una classe è **limitata** se vale almeno una di queste condizioni, e le ragioni si elencano tutte:
+    - il meccanismo non è `notifiche`;
+    - una riga di FR-054 che il PRD dà `supportato` scende di livello su quella classe;
+    - un'operazione di sola visualizzazione, da O1 a O5, provoca un trasferimento.
+
+  ### Misura e uscita a terminale
+
+  - **JSON parziali.** Ogni sottocomando scrive un JSON parziale in `runs/<tipo>-<classe>-<UTC>.json`.
+  - **Misura unica.** `fsbench combine` unisce i parziali in `runs/fsprobe-<UTC>-<8 hex>.json`, e calcola livelli, combinazione e meccanismi con le funzioni pure. È l'unica misura che si copia in `measurements/`.
+  - **Contenuto del JSON.**
+    - `measurementId`, impronta dell'host, digest del manifest delle fixture;
+    - per ogni volume: UUID, formato, `Internal`, `BusProtocol`, `VirtualOrPhysical` e `MediaName` del disco fisico, UUID dell'archivio FSEvents, `volumeSupportsPersistentIDs`, versione SMB negoziata letta da `smbutil statshares -m`;
+    - ogni prova con le sue ripetizioni;
+    - `testOnly`.
+  - **Una riga a terminale per prova**, nel formato fisso `PROVA <classe> <prova> #<n> <chiave>=<valore> …`. Per esempio: `PROVA external-exfat A1-rename #3 resourceId=perso fileId=non-disponibile documentId=non-disponibile volumeUuid=sopravvive bookmark=sopravvive`. È ciò che il revisore osserva «prova per prova».
+  - **`fsbench run-all`** esegue in sequenza tutte le prove automatiche sulle classi configurate. Le prove manuali (`remote-change`, `unplug-cycle`, `erase-history`) sono sottocomandi separati, richiamati da `PROCEDURE.md`.
+
+  ### Limiti dichiarati, che `RESULT.md` deve riportare
+
+  - **Un solo Mac.** Nessuna modifica di un volume esterno da un altro computer, e nessuna rete reale: SMB passa dal loopback.
+  - **Un solo servizio e un solo protocollo.** Google Drive per desktop per la sincronizzazione, SMB per la rete.
+  - **`sync-gdrive` non si smonta.** Il suo «smontaggio» è l'analogo «servizio chiuso e riaperto».
+  - **Cronologia eliminata non provata.** Eliminarla richiede `root`, e la provocazione H1 non garantisce che la cronologia sia davvero scaduta.
+  - **Nessuna raffica di eventi.** Le perdite di eventi sotto carico (`UserDropped`, `KernelDropped`) non sono provate.
+  - **Contatori di `lo0` condivisi** con altri processi. Il rumore è misurato da `O0-idle` e dichiarato.
+  - **Validità dell'esito.** Vale per l'hardware e la versione di macOS dichiarati in § *Configurazione*.
+  - **Supporto del disco esterno.** Il costo di enumerazione delle classi esterne dipende anche dal supporto usato, disco o chiavetta, che § *Configurazione* dichiara.
+
+  ### Decisioni architetturali
+
+  `archetipo wiki search --type decision` restituisce due pagine, nessuna delle quali riguarda identità o eventi:
+
+  - `decisions/recoverable-file-batches` (ADR-007);
+  - `decisions/work-admission-budget` (ADR-009).
+
+  Superano la soglia ADR **due** decisioni distinte, e il piano crea una pagina per ciascuna.
+
+  **1. Identità dei file dalle primitive di sistema, per classe di volume — `decisions/file-identity-primitives` (ADR-011).**
+
+  - **Contesto.**
+    - ADR-011 è provvisorio fino a questo cancello (ADR-015).
+    - `volume + inode` era stato scartato come formulazione artigianale.
+    - La matrice di FR-054 è contenuto di prodotto.
+    - La scelta tocca il **modello di dati persistente** (le chiavi a cui sono legati i giudizi) e una politica trasversale al catalogo, al sidecar e alle operazioni su file.
+  - **Opzione scelta: la decide la misura**, con la regola `IdentityCombination.best` dichiarata sopra. ADR-011 risulterà **confermato** o **emendato**, con la combinazione adottata, il costo di `UF_TRACKED` e la matrice per classe.
+  - **Alternative valutate.**
+    - **(a) Solo bookmark.** È la forma persistente, ma la risoluzione dipende dal volume montato, e non dice se dopo una sostituzione atomica il file è ancora lo stesso.
+    - **(b) Solo identificatore di risorsa.** Per contratto non è persistente fra riavvii, e la sonda mostra che la sostituzione atomica lo cambia.
+    - **(c) `volume + inode` artigianale.** Equivale a identificatore di file più UUID: resta un candidato da misurare, non un'ipotesi scartata a priori.
+    - **(d) Hash come identità.** Già escluso dal PRD: due duplicati esatti lo condividono, e calcolarlo costa.
+  - **Conseguenze.**
+    - Il catalogo della Tappa 1 erediterà chiavi misurate per classe, e FR-054 una matrice per classe.
+    - Se l'identificatore di documento entra nella combinazione, FR-047 va riletto: `UF_TRACKED` è una scrittura di metadati sul file dell'utente.
+  - **Intento di verifica.** `RESULT.md` § *Primitive per classe di volume* e § *Matrice dei casi di FR-054*, la misura versionata e `ResultTraceabilityTests`.
+
+  **2. Osservazione della cartella per classe di volume — `decisions/volume-class-observation` (ADR-012).**
+
+  - **Contesto.**
+    - ADR-012 prevede che classi diverse possano richiedere meccanismi diversi, e NFR-I6 e FR-017 lo rendono requisito.
+    - La scelta tocca la **semantica di consistenza e di fallimento** della vista e il **confine di integrazione** con FSEvents, File Provider e SMB.
+  - **Opzione scelta: la decide la misura**, con `MechanismRule` e le soglie dichiarate sopra.
+  - **Alternative valutate.**
+    - **(a) Notifiche uniformi su tutte le classi.** È proprio l'ipotesi che il cancello mette alla prova.
+    - **(b) Sola riconciliazione periodica, ovunque.** Contraddice la quiete a riposo e il costo per raffica di ADR-012.
+    - **(c) Solo aggiornamento manuale.** Rinuncia a FR-006 anche dove le notifiche reggono.
+  - **Conseguenze.**
+    - Gli stati di freschezza (FR-011) e la dichiarazione di supporto limitato (FR-017) avranno classi nominate e misure.
+    - Le condizioni che portano a riconciliazione completa (FR-013, FR-014) avranno i flag osservati.
+  - **Intento di verifica.** `RESULT.md` § *Smontaggio, rimontaggio e cronologia*, § *Meccanismo di aggiornamento per classe* e § *File non materializzati*.
+
+  **Non superano la soglia ADR** e restano qui, perché sono materiale del banco, reversibile:
+
+  - il loopback SMB al posto di un NAS;
+  - le due partizioni sul disco USB;
+  - Google Drive come unico servizio di sincronizzazione;
+  - l'analogo di smontaggio per Drive;
+  - le soglie di 600 ms e 30 s, che sono regola del cancello e diventano decisione solo se ADR-012 le adotta;
+  - il formato JSON;
+  - la convenzione `<radice>.xmp` della fixture.
+
+  ---
+
+  ## Baseline
+
+  Misurata il 2026-11-16 e il 2026-11-17 sotto `/Users/gia/iMAGE_Surfer`, alla revisione `fe288df`. È anche `data.workdir`, perché i worktree sono disabilitati. `Spikes/02-fsevents-identity/` non esiste ancora.
+
+  | Controllo | Risultato prima dell'implementazione | Conseguenza sulla pianificazione |
+  |---|---|---|
+  | `swift --version` | **Verde:** Swift 6.4.2, `arm64-apple-macosx27.2.0` | modalità Swift 6 disponibile |
+  | `swift format --version` | **Verde:** `6.4.4` | il controllo di stile è `swift format lint --strict` |
+  | `swift format lint --strict --recursive Spikes/04-crash-recovery/Package.swift Spikes/04-crash-recovery/Sources Spikes/04-crash-recovery/Tests` | **Verde:** stato 0 | stessa soglia zero su ogni file Swift creato |
+  | `swift build --package-path Spikes/04-crash-recovery` | **Verde:** `Build complete!` (4,6 s) | Spike 01 e 04 non si toccano. Il cancello finale verifica che `git diff --name-only fe288df -- Spikes/01-scale-memory Spikes/04-crash-recovery` sia vuoto, invece di rieseguirne le suite |
+  | `swift test --package-path Spikes/02-fsevents-identity` | **Non eseguibile:** il percorso non esiste | diventa eseguibile dopo TASK-01 |
+  | `xcodebuild`, `swiftlint` | **Assenti:** è attiva solo l'istanza Command Line Tools | nessun task li usa |
+  | `git check-ignore -v Spikes/02-fsevents-identity/.data/x Spikes/02-fsevents-identity/runs/x` | **Verde:** `.gitignore:110` e `.gitignore:111`. `fixtures/` e `measurements/` non sono ignorati (stato 1) | nessuna modifica a `.gitignore`; fixture e misura si versionano |
+  | `mount`; `diskutil list external` | Nessun disco esterno e nessun volume di rete montato | il disco USB e il montaggio SMB sono prerequisiti predisposti da `PROCEDURE.md` |
+  | `nc -z -G 2 127.0.0.1 445` | SMB **non** in ascolto: Condivisione file è disattivata | prerequisito manuale nelle Impostazioni di Sistema. Il montaggio SMB in loopback **non è stato provato** in baseline: se macOS lo rifiuta, è un blocco da riportare, non da aggirare con un altro protocollo |
+  | `ls ~/Library/CloudStorage` | Due account Google Drive, Nextcloud, OneDrive. Un Google Drive e OneDrive danno `Operation not permitted` dal terminale | si usa il Google Drive dell'**account personale**, che è accessibile; `stat -f %Sf` vi mostra 116 file `compressed,dataless` |
+  | `pgrep -lf -i google` | L'app Google Drive per desktop è installata ma **non in esecuzione** | la procedura la avvia con `open -a "Google Drive"` e verifica la radice |
+  | `fileproviderctl`, `brctl` | Nessun comando per liberare il contenuto di un file | `evictUbiquitousItem` oppure, se fallisce, il passo manuale «Rimuovi download» |
+  | Sonda delle primitive (`swift probe.swift`, nello scratchpad) | **APFS interno:** `fileIdentifier` presente, `volumeSupportsPersistentIDs = true`, archivio FSEvents con UUID. **Immagine APFS montata con `--nobrowse`:** archivio FSEvents **assente** (UUID nullo). **Immagine ExFAT senza `--nobrowse`:** `fileIdentifier = nil`, `volumeSupportsPersistentIDs = false`, archivio FSEvents presente. **`My Drive`:** stesso volume e stesso archivio dell'APFS interno. **Ovunque** `documentIdentifier = nil` senza `UF_TRACKED` | le immagini disco dei test si montano **senza** `--nobrowse`; ExFAT diventa una colonna; `UF_TRACKED` alla creazione dei file delle prove di identità |
+  | Sonda `UF_TRACKED` | `chflags` restituisce 0 e l'identificatore di documento viene assegnato. Dopo `replaceItemAt` il documento resta e l'inode cambia; dopo la rinomina il documento resta; la copia non lo eredita | fatti usati come oracoli dello strumento in TASK-03 e TASK-06 |
+  | `sys/stat.h` | Commento su `UF_TRACKED`: per questi file non si emettono più notifiche di eliminazione o rinomina | prove sugli eventi senza il flag, più la prova E07 |
+  | `sys/resource.h`, `sys/stat.h`, `NetFS.h` | `IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES = 3`, `IOPOL_SCOPE_THREAD = 1`, `IOPOL_MATERIALIZE_DATALESS_FILES_OFF = 1`; `SF_DATALESS = 0x40000000`; `UF_TRACKED = 0x40`; `kNetFSMountAtMountDirKey` presente | costanti da usare, definite a mano se Swift non le importa |
+  | `netstat -ib -I lo0` | Contatori leggibili, con oltre 5 GB già scambiati da altri processi | il rumore si misura con `O0-idle` |
+  | `diskutil image create blank --format ASIF --size 64m --fs APFS|ExFAT …`, `diskutil image attach`, `diskutil eject` | **Verdi**, senza `sudo` | strumento dei test d'integrazione dello strumento |
+  | Sonda `diskutil info -plist` (2026-11-26) su `/System/Volumes/Data`, `disk3`, `disk0` e su immagini APFS ed ExFAT | Il **volume** non ha la chiave `VirtualOrPhysical`. Il contenitore APFS sintetizzato è `Virtual` anche sul disco interno (`disk3`), e il disco interno fisico è `Unknown`. `BusProtocol` è presente a ogni livello (`Apple Fabric`, `Disk Image`). Per APFS il disco fisico si raggiunge da `APFSPhysicalStores` e poi `ParentWholeDisk`; il `ParentWholeDisk` del volume APFS è invece il contenitore | la guardia degli esterni legge `Internal` e `BusProtocol` sul **disco fisico**; i valori reali del disco USB si registrano in TASK-07 |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap` | **Verde:** `ok: true`, 7 pagine, 5 avvisi `WIKI_EVIDENCE_CHANGED` | i task Wiki la lasciano `ok: true`; gli avvisi esistenti non sono difetti di questo piano |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` | `overview`, `engineering/code-map`, `operations/development`, `architecture/context-map` e `decisions/recoverable-file-batches` sono `evidence-changed`; `decisions/work-admission-budget` è `reviewed`; `references/prd` è `generated` | `wiki reset` come primo passo è **necessario** per i quattro aggiornamenti |
+  | `git status --porcelain` | `?? .vscode/` | fuori ambito; il cancello finale guarda solo `Spikes/` e `docs/` |
+  | `df -h /System/Volumes/Data` | 257 GiB liberi | trascurabile |
+
+  **Prerequisiti di ambiente**, distinti dai difetti di codice. Li predispone `PROCEDURE.md` in TASK-07:
+
+  - un **disco USB dedicato**, cancellabile, di almeno 1 GB: disco rigido, SSD o chiavetta. L'utente lo prepara con le istruzioni passo passo di `PROCEDURE.md` § *Volume esterno*, che TASK-07 gli mostra integralmente; il comando che cancella il disco lo esegue l'utente, mai chi implementa;
+  - **Condivisione file** di macOS attiva su `.data/smb-share`, con accesso SMB per l'utente: serve la password dell'account. L'utente la attiva con le istruzioni passo passo di `PROCEDURE.md` § *Volume di rete*, che TASK-07 gli mostra integralmente nel momento in cui glielo chiede;
+  - **Google Drive per desktop** in esecuzione con l'account personale, `My Drive` in modalità streaming, e accesso al sito web di Drive per la prova manuale. L'utente lo prepara con le istruzioni passo passo di `PROCEDURE.md` § *Cartella sincronizzata*, che TASK-07 gli mostra integralmente;
+  - i permessi che macOS chiederà la prima volta all'app da cui si lancia `fsbench` (Terminale o VS Code): accesso ai file in Google Drive, e controllo di «Google Drive» tramite `osascript`. Il blocco «Preparare Google Drive» li fa concedere prima delle prove automatiche, che altrimenti si fermerebbero ad attendere un clic;
+  - la toolchain Swift 6 dei Command Line Tools;
+  - `node`, solo per l'assemblatore del piano.
+
+  Non serve `sudo`, salvo ciò che Condivisione file richiede alle Impostazioni di Sistema.
+
+  **Diagnostica sui file toccati.** Tutti i file Swift sono nuovi, quindi la soglia è zero diagnostiche di compilatore e zero rilievi di `swift format lint --strict`. Gli avvisi del linker `search path ... not found` sono preesistenti e innocui. Le pagine Wiki modificate restano valide con `validate --profile bootstrap`, e `docs/wiki/index.md` cambia solo tramite `archetipo wiki catalog`.
+
+  ---
+
+  ## Mappa delle evidenze di accettazione
+
+  L'evidenza finale di questo cancello è in gran parte un documento, prodotto da uno strumento. I rischi sono due:
+
+  - un documento può *affermare* un esito che nessuna prova ha prodotto;
+  - uno strumento può essere *cieco*: un oracolo che non può fallire non dimostra niente.
+
+  Due difese rispondono a questi rischi:
+
+  - la **tracciabilità eseguibile**: ogni cella di `RESULT.md` deve trovare la sua prova nel JSON versionato, e viceversa;
+  - i **controlli positivi**: `O6-read-content` deve risultare trasferito, e i test dello strumento usano come oracoli i fatti già osservati in baseline.
+
+  | Criterio | Stato di partenza / fixture | Livello di test | Oracolo osservabile | Task che produce l'evidenza |
+  |---|---|---|---|---|
+  | AC-1 | Repository senza `Spikes/02-fsevents-identity/`; Mac senza volumi di prova predisposti | Ispezione documentale e integrazione sul binario reale | <ul><li>`PROCEDURE.md` ha una sezione per ciascuno dei quattro tipi di volume e nomina «Google Drive per desktop» e «SMB».</li><li>Dopo la procedura, `fsbench check-volumes` stampa una riga `VOLUME` per ciascuna delle cinque classi, con `guardia=ok`.</li><li>`git check-ignore` esclude `.data` e `runs`.</li><li>Fra i file versionabili non c'è niente sotto `.data/` o `runs/`.</li></ul> | TASK-02, TASK-07; verificato da TASK-06 e TASK-15 |
+  | AC-2 | Radici delle classi configurate; file di prova con `UF_TRACKED` | Integrazione (prove A1–A5) e tracciabilità | <ul><li>§ *Primitive per classe di volume* ha 5 righe (le quattro di AC-2 più l'identificatore di file) e 5 colonne; ogni cella riporta gli scenari come `k/n`, uguali alle celle del JSON.</li><li>`IdentityTrialsTests` sul volume interno: la rinomina dà `fileId=sopravvive`; `replaceItemAt` con `UF_TRACKED` dà `documentId=sopravvive` e `fileId=perso`.</li><li>Su ExFAT di prova, `fileId=non-disponibile`.</li></ul> | TASK-03, TASK-07; verificato da TASK-06 e TASK-08 |
+  | AC-3 | Flussi FSEvents attivi sulla radice e sul genitore del punto di montaggio | Integrazione (E04–E06) e tracciabilità | <ul><li>§ *Smontaggio, rimontaggio e cronologia* ha una riga per classe con i flag a smontaggio e a rimontaggio, l'applicabilità dell'id persistito e l'osservazione di H1, H2 o H3, uguali al JSON.</li><li>`EventRecorderTests`: una creazione produce un evento con l'identificatore di file uguale all'inode di `stat`.</li><li>Il ciclo di smontaggio e rimontaggio su immagine di prova si completa, con i flag registrati e il volume di nuovo montato.</li></ul> | TASK-04, TASK-07; verificato da TASK-06 e TASK-08 |
+  | AC-4 | Misure E01–E05 ed enumerazione di 1.000 file | Unità (regola pura) e tracciabilità | <ul><li>`MechanismRuleTests`: una riga per ramo, con il bordo dei 600 ms.</li><li>§ *Meccanismo di aggiornamento per classe*: il meccanismo di ogni riga è quello che `MechanismRule.decide` ottiene dai valori del JSON.</li><li>L'elenco delle classi limitate coincide con le classi `limited` del JSON, ragioni comprese.</li></ul> | TASK-05, TASK-07; verificato da TASK-06 e TASK-08 |
+  | AC-5 | 24 file `dataless` su Drive; 24 file scritti lato server su SMB | Integrazione con controllo positivo, e tracciabilità | <ul><li>`O6-read-content` risulta `trasferito` in tutte le ripetizioni su entrambe le classi; altrimenti `combine` dichiara `MISURA NON VALIDA`.</li><li>§ *File non materializzati*: per O1–O5 il valore «trasferito sì/no» coincide con il JSON.</li><li>La tabella dei segnali di distinguibilità coincide con il JSON.</li><li>`TrafficCounterTests`: 4 MiB scambiati in TCP su loopback danno un delta di `lo0` di almeno 4 MiB.</li></ul> | TASK-05, TASK-07; verificato da TASK-06 e TASK-08 |
+  | AC-6 | `RESULT.md` già redatto | Tracciabilità con ispezione documentale | <ul><li>`ADR-011: **confermato**` oppure `**emendato**`, e lo stesso per ADR-012: esattamente un marcatore ciascuno; se emendato, c'è il testo di sostituzione.</li><li>§ *Matrice dei casi di FR-054* ha le 10 righe del PRD, più quelle aggiunte; il livello per classe è quello di `MatrixRule.level` nel JSON, e l'esito `confermata`, `spostata` o `aggiunta` è coerente con quei livelli.</li><li>La combinazione dichiarata coincide con `adoptedCombination` del JSON.</li></ul> | TASK-03, TASK-05, TASK-07; verificato da TASK-08 |
+  | AC-7 | Celle `non-disponibile` o con 0 sopravvivenze; classi limitate | Unità e tracciabilità | <ul><li>§ *Primitive e classi non supportate* elenca ogni coppia primitiva × classe del JSON senza alcuna sopravvivenza, e ogni classe limitata, con la prova.</li><li>Simmetria: nessuna cella `non-disponibile` compare come sopravvissuta nella tabella di AC-2.</li><li>`MatrixRuleTests`: una primitiva `non-disponibile` non porta mai una riga a `supportato`.</li></ul> | TASK-03, TASK-05, TASK-07; verificato da TASK-06 e TASK-08 |
+
+  **Nessun oracolo è nascosto da un test double.** Volumi, FSEvents, File Provider, SMB e processi figli sono reali. L'unica sostituzione è nei **test dello strumento**: immagini disco APFS ed ExFAT al posto delle classi esterne, sotto `FSBENCH_TEST_ALLOW_VIRTUAL=1`, che marca la misura `testOnly`. TASK-08 rifiuta una misura versionata `testOnly`, oppure con un volume esterno il cui disco fisico è interno o è un'immagine disco.
+
+  ---
+
+  ## Strategia di test
+
+  Il banco è uno strumento di verifica: uno strumento sbagliato produce esiti plausibili e falsi, che poi chiudono un ADR. La strategia mette quindi sotto test **lo strumento**, oltre al suo prodotto.
+
+  - **Unità (Swift Testing).**
+    - verdetti delle primitive;
+    - `MatrixRule`, `IdentityCombination`, `MechanismRule`;
+    - decodifica dei flag FSEvents e di `st_flags`;
+    - JSON in andata e ritorno;
+    - guardie;
+    - formato delle righe `PROVA`.
+  - **Integrazione sul volume interno e su immagini disco di prova.** Le immagini APFS ed ExFAT si montano **senza** `--nobrowse`, sotto `<dati>/tests/<suite>-<UUID>/`. Ogni suite che monta un volume è `@Suite(.serialized)` e lo espelle in un `defer`. Gli oracoli sono i fatti della baseline:
+    - inode conservato dalla rinomina;
+    - documento conservato da `replaceItemAt`;
+    - copia con identificatori distinti;
+    - `fileIdentifier` assente su ExFAT;
+    - evento con l'identificatore di file uguale all'inode.
+  - **Contatore di traffico.** Un trasferimento TCP reale su loopback, dentro il processo di test.
+  - **Binario reale.** `fsbench`, con `FSBENCH_DATA_DIR` e `FSBENCH_RUNS_DIR` temporanei, percorre la catena `configure`, `check-volumes`, prove, `combine`. Comprende i controlli negativi delle guardie e di `--consenti-cancellazione`.
+  - **Tracciabilità del documento.** `ResultTraceabilityTests` confronta ogni sezione di `RESULT.md` con il JSON versionato, in entrambe le direzioni. Un caso di controllo altera in memoria una cella e pretende che il confronto la rilevi.
+  - **Durata.** La misura completa si esegue a mano in TASK-07: circa 2–3 ore con le prove manuali e il caricamento su Drive. La suite usa una sola ripetizione. Ogni `swift test` del piano ha un timeout di almeno 600 s.
+
+  **Nessuna pipeline di integrazione continua.** Il test di lunga durata sugli eventi resta una prescrizione del PRD per la costruzione.
+
+  ### Rinuncia ai test end-to-end di browser
+
+  **Motivo:** non applicabile per natura. iMAGE Surfer è un'applicazione nativa macOS, e questo cancello non produce alcuna superficie di prodotto: niente rotte, niente browser, niente interfaccia. Nemmeno XCUITest è in gioco.
+
+  **Livello di evidenza usato al suo posto:** l'integrazione sul binario reale (TASK-06) e l'esecuzione completa sui volumi reali (TASK-07), tracciata da TASK-08.
+
+  **Filmabilità.** Il percorso di `Dimostra` è filmabile come sessione di terminale:
+
+  1. `fsbench check-volumes`;
+  2. `fsbench run-all`, con le righe `PROVA`;
+  3. l'apertura di `RESULT.md`.
+
+  La configurazione ha `e2e.record_demo_video: false`; la decisione di registrare o no spetta ad `archetipo-review`.
+
+  **Nessun mockup:** nessuna superficie visibile all'utente.
+
+  ---
+
+  ## Impatto sulla Wiki
+
+  ```yaml
+  wiki_impact:
+    read: [references/prd, decisions/recoverable-file-batches]
+    update: [overview, engineering/code-map, operations/development, architecture/context-map]
+    create: [decisions/file-identity-primitives, decisions/volume-class-observation]
+  ```
+
+  `archetipo wiki affected` è stato eseguito sui percorsi attesi:
+
+  - `Spikes/02-fsevents-identity/Package.swift`, `RESULT.md`, `PROCEDURE.md`, `README.md`;
+  - `Sources/ProbeKit/IdentityTrials.swift`, `Sources/ProbeKit/EventRecorder.swift`;
+  - `Tests/ProbeKitTests/ResultTraceabilityTests.swift`;
+  - `fixtures/MANIFEST.json`.
+
+  Ha restituito **un solo candidato**, `architecture/context-map`, perché è l'unica pagina che cita `.` fra le sorgenti. La domanda applicata a ogni pagina è **«questa spec fa qualcosa che questa pagina afferma?»**. Una riga di motivazione per pagina:
+
+  - **`architecture/context-map`** (candidato di `affected`) — tre affermazioni decadono:
+    - l'area prevista *Catalogo cartella* ha evidenza «nessuna», e il cancello n°2 ne misura le primitive di identità e il meccanismo di osservazione;
+    - il `description` e la sezione *Incertezze* dicono «tre ADR restano provvisori», mentre ADR-011 e ADR-012 si chiudono e resta il solo ADR-013;
+    - l'ultima voce di *Incertezze* elenca come assunti da validare «combinazione di primitive di identità» e «comportamento su volumi di rete e cartelle sincronizzate», che ora hanno un esito.
+
+    → **update**.
+  - **`overview`** — tre affermazioni decadono:
+    - § *Stack* dice «due pacchetti Swift di verifica»;
+    - le righe *Osservazione filesystem* e *Identità dei file* dicono «assente», mentre il banco le usa come materiale di misura;
+    - § *Ambito* dice «Restano aperti i cancelli n°2 e n°3, e con loro gli ADR-011, 012 e 013».
+
+    Inoltre `sources` non cita il nuovo banco. → **update**.
+  - **`engineering/code-map`** — dice «due pacchetti Swift di verifica», e lo ripete nel `description`. La nota della voce `coverage` `Spikes` dice «oggi Spikes/01-scale-memory … e Spikes/04-crash-recovery»; la sezione sul codice condiviso dice «nemmeno fra i due banchi». Sono affermazioni su un insieme di file, rese false dal terzo pacchetto. La voce `coverage` resta `kind: boundary`, `path: Spikes`, `status: excluded`: cambiano solo la nota e il testo. → **update**.
+  - **`operations/development`** — cinque affermazioni decadono:
+    - la *toolchain dei cancelli* elenca due pacchetti;
+    - la tabella dei cancelli ha la riga 2 aperta;
+    - «Le suite reali del repository sono due»;
+    - il materiale del cancello 2 va precisato: è versionata la procedura di configurazione, non i volumi;
+    - i «vincoli ancora dichiarati» dicono la latenza della riconciliazione sotto raffica «subordinata ai cancelli n°2 e n°3», ma il cancello n°2 **non** prova le raffiche, quindi la frase va corretta, non solo aggiornata.
+
+    Si aggiungono i prerequisiti operativi nuovi: disco USB, Condivisione file, Google Drive. → **update**.
+  - **`references/prd`** — la spec **non modifica il PRD**: i testi di sostituzione di ADR-011 e ADR-012 stanno in `RESULT.md` e non si applicano al documento di prodotto. La pagina ha informato la pianificazione (ADR-011, ADR-012, ADR-015, FR-006…FR-018, FR-054, FR-055, FR-091, NFR-A9, NFR-I6, NFR-I10), ma nessuna sua affermazione decade. → **read**.
+  - **`decisions/recoverable-file-batches`** — afferma: «Volume esterno, cartella sincronizzata e volume di rete spettano al cancello n°2: nessun esito di questa pagina vale per loro». Il cancello n°2 misura identità ed eventi su quelle classi, **non** il recupero dei lotti, quindi l'affermazione resta vera: nessun esito di ADR-007 viene esteso. → **read**.
+  - **`decisions/work-admission-budget`** — parla di ammissione del lavoro e di memoria, cita solo sorgenti di Spike 01, e questa spec non tocca nessuna delle due cose. → nessun impatto.
+  - **`decisions/file-identity-primitives`** — non esiste, e la ricerca per tipo `decision` non trova un ID stabile da riusare. La decisione supera la soglia ADR (modello di dati persistente). → **create**.
+  - **`decisions/volume-class-observation`** — non esiste. La decisione supera la soglia ADR (semantica di consistenza e di fallimento, confine di integrazione). → **create**.
+
+  Ogni ID in `update` e `create` ha un task dedicato che ne nomina l'ID canonico, da TASK-09 a TASK-14. I quattro task di aggiornamento hanno come **primo passo** `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset <page-id>`, e fra i criteri di completamento pretendono `state: generated` in `archetipo wiki status`. Non si modifica a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+  _Piano generato da ARchetipo Planning — 2026-11-17_
+tasks:
+  - id: TASK-01
+    title: Pacchetto SwiftPM Spikes/02-fsevents-identity con fixture versionate, percorsi, impronta dell'host, schema della misura e righe PROVA
+    type: Impl
+    status: TODO
+    body: |-
+      ## Objective
+      Esiste il pacchetto SwiftPM `Spikes/02-fsevents-identity/`, costruibile senza dipendenze, con:
+      - le fixture versionate e un controllo che fallisce se divergono dal manifest;
+      - lo schema del JSON di misura, completo per tutti i task successivi, con lo scrittore dei JSON parziali;
+      - il formattatore delle righe `PROVA` e `VOLUME`.
+
+      ## Read
+      - `Spikes/04-crash-recovery/Package.swift`: `strictSwift6` e il blocco `testingMacroPluginSettings`. Vanno **copiati**, non importati.
+      - `Spikes/04-crash-recovery/Sources/CrashKit/CrashPaths.swift`: `packageRoot` risolto da `#filePath`.
+      - `Spikes/04-crash-recovery/Sources/CrashKit/HostFingerprint.swift`: da copiare integralmente, cambiando solo il commento d'intestazione.
+      - `Spikes/04-crash-recovery/Sources/CrashKit/Fixtures.swift`: generazione JPEG con ImageIO, manifest SHA-256 con CryptoKit, `verifyFixtures`.
+      - `Spikes/04-crash-recovery/Sources/CrashKit/MeasurementResult.swift`: formato di `measurementId` e scrittura del JSON.
+      - `Spikes/04-crash-recovery/Sources/crashbench/main.swift`: dispatcher a sottocomandi senza librerie.
+      - `.gitignore`, righe 109-111.
+      - Questo piano: § *Pacchetto*, § *Misura e uscita a terminale*.
+
+      ## Change
+      - File nuovi sotto `Spikes/02-fsevents-identity/`:
+        - `Package.swift`, `README.md`;
+        - `Sources/ProbeKit/`: `ProbePaths.swift`, `Fixtures.swift`, `HostFingerprint.swift`, `Measurement.swift`, `TerminalLine.swift`;
+        - `Sources/fsbench/main.swift`;
+        - `Tests/ProbeKitTests/`: `TestSupport.swift`, `FixtureTests.swift`, `MeasurementTests.swift`;
+        - `fixtures/`: `IMG_0001.jpg`, `IMG_0001.xmp`, `MANIFEST.json`.
+      - **Non-obiettivi:**
+        - nessuna dipendenza da Spike 01 o Spike 04, né come target né come file;
+        - nessuna dipendenza esterna;
+        - nessuna modifica a `.gitignore`, a `docs/` o ad altri spike;
+        - nessun codice `async`.
+
+      ## Steps
+      1. Scrivi `Package.swift`:
+         - `// swift-tools-version:6.0`;
+         - commento d'intestazione: banco del cancello n°2 (US-002), materiale usa-e-getta;
+         - `name: "FSEventsIdentitySpike"`, `platforms: [.macOS(.v15)]`;
+         - target `ProbeKit` (libreria), `fsbench` (eseguibile, dipende da `ProbeKit`), `ProbeKitTests` (test, dipende da `ProbeKit` e `fsbench`);
+         - `.swiftLanguageMode(.v6)` su tutti; sul target di test anche il blocco `-plugin-path` copiato.
+      2. In `ProbePaths.swift` definisci `public enum ProbePaths` con:
+         - `packageRoot`, tre livelli sopra `#filePath`;
+         - `fixtures`;
+         - `dataDirectory`: `FSBENCH_DATA_DIR` se impostata, altrimenti `packageRoot/.data`;
+         - `volumesConfig`: `dataDirectory/volumes.json`;
+         - `runs`: `FSBENCH_RUNS_DIR` se impostata, altrimenti `packageRoot/runs`;
+         - `measurements`.
+      3. In `Fixtures.swift`:
+         - `makeFixtures(into:force:)` genera:
+           - `IMG_0001.jpg`, 64×48, colore pieno RGB (40, 215, 128), qualità 0,8, con `kCGImagePropertyExifDictionary` → `DateTimeOriginal = "2026:08:24 10:00:00"`;
+           - `IMG_0001.xmp`, pacchetto `<x:xmpmeta xmlns:x="adobe:ns:meta/">` con `xmp:Rating` 3;
+           - `MANIFEST.json` nella forma `{"files":[{"path":…,"sha256":…,"size":…}]}`, ordinato per percorso.
+         - `verifyFixtures(at:)` lancia un errore che nomina il primo file divergente, e anche un file presente ma assente dal manifest.
+         - `makeNoiseJPEG(at:width:height:quality:seed:)` scrive un JPEG di rumore deterministico (generatore SplitMix64 dal `seed`) con lo stesso `DateTimeOriginal`. Lo usa TASK-05, e i suoi file **non** si versionano.
+      4. Copia `HostFingerprint.swift` da Spike 04: `model`, `osVersion`, `osBuild`, `uid`.
+      5. In `Measurement.swift` definisci i tipi `Codable`, `Sendable`, `Equatable`. Usa questi nomi di campo, perché TASK-03, TASK-04, TASK-05 e TASK-08 li usano:
+         - `VolumeFacts`: `volumeClass`, `root`, `volumeUUID?`, `format?`, `isLocal?`, `isInternal?`, `physicalDisk?`, `busProtocol?`, `virtualOrPhysical?`, `mediaName?`, `solidState?` (gli ultimi cinque letti sul **disco fisico**, non sul volume), `fsEventsStoreUUID?`, `supportsPersistentIDs?`, `smbVersion?`;
+         - `Outcome`, enum stringa: `sopravvive`, `perso`, `non-disponibile`, `non-applicabile`;
+         - `IdentityCell`: `volumeClass`, `primitive` (`resourceId`, `fileId`, `documentId`, `volumeUuid`, `bookmark`), `scenario` (`A1-rename` … `A5-unplug`), `verdicts: [Verdict]`, con `Verdict` = `rep`, `outcome`, `reason?`, `outcomeImmediate?`;
+         - `MatrixTrial`: `volumeClass`, `row` (1…10), `trialId`, `reps: [MatrixRep]`, con `MatrixRep` = `rep`, `primitives: [String: Outcome]`, `sidecarAccanto: Bool`, `distinctFromOriginal: Bool?`;
+         - `EventTrial`: `volumeClass`, `trialId`, `manual: Bool`, `notApplicableReason?`, `reps: [EventRep]`, con `EventRep` = `rep`, `delivered: Bool?`, `latencyMs: Double?`, `flags: [String]`, `parentFlags: [String]`, `streamSurvivesRemount: Bool?`, `storeUUIDBefore?`, `storeUUIDAfter?`, `replayed: Int?`, `expected: Int?`, `note?`;
+         - `DatalessTrial`: `volumeClass`, `op`, `policy` (`default` o `materialize-off`), `reps: [DatalessRep]`, con `DatalessRep` = `rep`, `file`, `sizeBytes`, `datalessBefore: Bool?`, `datalessAfter: Bool?`, `bytesDelta: Int64?`, `transferred: Bool?`, `error?`;
+         - `DatalessSignal`: `volumeClass`, `signal`, `available: Bool`, `value`;
+         - `EnumerationCost`: `volumeClass`, `files`, `samplesMs: [Double]`, `p50Ms`, `p95Ms`;
+         - `PartialRun`: `schemaVersion = 1`, `kind`, `volumeClass`, `startedAt`, `host`, `fixturesDigest`, `testOnly`, `volumes`, e un array per ciascun tipo di prova, vuoto se non usato;
+         - `Measurement`: `measurementId`, `createdAt`, `host`, `fixturesDigest`, `testOnly`, `volumes`, gli stessi array, e i campi calcolati da TASK-05: `matrixLevels`, `adoptedCombination: [String]`, `mechanisms`, `invalid: [String]`. Dichiarali qui con tipi semplici (`MatrixLevel` = `row`, `trialId`, `volumeClass`, `level`; `ClassMechanism` = `volumeClass`, `mechanism`, `limited`, `reasons`).
+         - Funzioni:
+           - `MeasurementWriter.writePartial(_:) -> URL`, in `runs/<kind>-<classe>-<yyyyMMdd'T'HHmmss'Z'>.json`, con chiavi ordinate e output leggibile;
+           - `makeMeasurementId(date:)`, nella forma `fsprobe-<yyyyMMdd'T'HHmmss'Z'>-<8 hex>`;
+           - `percentile(_:_:)`, nearest-rank.
+      6. In `TerminalLine.swift`:
+         - `prova(volumeClass:trial:rep:fields:)` produce esattamente `PROVA <classe> <prova> #<n> k1=v1 k2=v2`, con i campi nell'ordine dato;
+         - `volume(_ facts: VolumeFacts, guard: String)` produce la riga `VOLUME` del formato di TASK-02.
+      7. In `main.swift`, il dispatcher:
+         - `make-fixtures [--force]`;
+         - `verify-fixtures`: stato 0 se coincidono, 1 con il file divergente;
+         - un sottocomando sconosciuto stampa l'uso ed esce con 2.
+      8. Esegui una volta `swift run --package-path Spikes/02-fsevents-identity fsbench make-fixtures`; i 3 file sono da versionare.
+      9. Scrivi `README.md` con:
+         - lo scopo: cancello n°2, ADR-011, ADR-012, FR-054;
+         - la tabella dei target;
+         - la tabella delle cinque classi in forma breve;
+         - la nota che `<radice>.xmp` è una scelta della sola fixture;
+         - i rimandi a `PROCEDURE.md` e `RESULT.md`, scritti da TASK-07.
+      10. Test.
+          - `TestSupport.swift`: `fixtureCopy()` e `withTemporaryDataDirectory(_:)`, che imposta `FSBENCH_DATA_DIR` e `FSBENCH_RUNS_DIR` su directory temporanee sotto `ProbePaths.packageRoot/.data/tests/`.
+          - `FixtureTests`:
+            - `verifyFixtures` passa;
+            - un byte alterato di `IMG_0001.xmp`, in una copia, lo fa fallire nominando il file;
+            - un file estraneo in una copia lo fa fallire.
+          - `MeasurementTests`:
+            - andata e ritorno di un `PartialRun` con un record per tipo;
+            - `measurementId` corrisponde a `^fsprobe-\d{8}T\d{6}Z-[0-9a-f]{8}$`;
+            - `percentile([1…20], 95) == 19`;
+            - `prova` restituisce la stringa esatta attesa.
+
+      ## Verify
+      - Esegui `swift build --package-path Spikes/02-fsevents-identity`. Attesa: `Build complete!`. Gli avvisi del linker `search path ... not found` sono innocui.
+      - Esegui, con timeout 600 s, `swift test --package-path Spikes/02-fsevents-identity --filter "FixtureTests|MeasurementTests"`. Attesa: tutti verdi.
+      - Esegui `swift run --package-path Spikes/02-fsevents-identity fsbench verify-fixtures; echo "stato $?"`. Attesa: `stato 0`.
+      - Esegui `git ls-files --others --exclude-standard Spikes/02-fsevents-identity/fixtures | wc -l`. Attesa: `3`.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-1 — il pacchetto si costruisce senza dipendenze, e le fixture sono versionabili e verificabili.
+      - [ ] AC-2, AC-3, AC-5, AC-6 — lo schema della misura ha i campi di ogni tabella di `RESULT.md`, ed è in andata e ritorno.
+      - [ ] Le righe `PROVA` hanno il formato fisso del piano.
+      - [ ] Nessuna diagnostica di compilatore e nessun rilievo di `swift format lint --strict`.
+
+      ## Blockers
+      None.
+  - id: TASK-02
+    title: Classi di volume - configurazione locale, ispezione, guardie e smontaggio-rimontaggio per classe, con configure, check-volumes e teardown
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-01
+    body: |-
+      ## Objective
+      Il banco conosce le cinque classi di volume. Ognuna:
+      - si configura in `.data/volumes.json`;
+      - si ispeziona, producendo i `VolumeFacts`;
+      - è protetta da una guardia che rifiuta il volume sbagliato;
+      - ha un ciclo di smontaggio e rimontaggio, oppure un motivo dichiarato di non applicabilità.
+
+      `fsbench check-volumes` stampa una riga `VOLUME` per classe.
+
+      ## Read
+      - `Spikes/04-crash-recovery/Sources/CrashKit/WorkVolume.swift`: `diskutil image create/attach/eject` via `Process` e lettura del plist.
+      - Questo piano: § *Classi di volume e loro realizzazione*, § *Guardie*, § *Smontaggio e rimontaggio per classe*, § *Baseline* (righe della sonda delle primitive).
+      - `NetFS.h` dell'SDK: `NetFSMountURLSync`, `kNetFSMountAtMountDirKey`.
+
+      ## Change
+      - File nuovi in `Sources/ProbeKit/`: `VolumeClass.swift`, `VolumeConfig.swift`, `VolumeInspector.swift`, `VolumeGuard.swift`, `ProcessRunner.swift`, `SMBMount.swift`, `MountControl.swift`.
+      - `Sources/fsbench/main.swift`: i sottocomandi `configure`, `check-volumes`, `mount-smb`, `unmount-smb`, `teardown`.
+      - Test nuovi: `Tests/ProbeKitTests/VolumeGuardTests.swift`, `VolumeInspectorTests.swift`, `MountControlTests.swift`; in `TestSupport.swift` l'helper `TestImage`.
+      - **Non-obiettivi:**
+        - nessuna prova di identità o di eventi;
+        - nessun `diskutil eraseVolume` (è di TASK-04);
+        - nessuna password scritta su disco, nei log o negli argomenti di un processo.
+
+      ## Steps
+      1. `VolumeClass`: `apfsLocal = "apfs-local"`, `externalAPFS = "external-apfs"`, `externalExFAT = "external-exfat"`, `syncGDrive = "sync-gdrive"`, `networkSMB = "network-smb"`.
+         - `columnTitle`: `APFS locale`, `Esterno APFS`, `Esterno ExFAT`, `Cartella sincronizzata`, `Volume di rete`.
+         - `crossVolumeTarget`: `externalAPFS` per tutte, `apfsLocal` per `externalAPFS`.
+      2. `VolumeConfig`, `Codable`: `classes: [ClassConfig]`, dove `ClassConfig` = `volumeClass`, `root`, `mountPoint?`, `backingDir?`, `smbURL?`, `deviceIdentifier?`. Si carica e si salva in `ProbePaths.volumesConfig`.
+      3. Sottocomandi `configure`. Ognuno stampa `CONFIGURATO <classe> <radice>`, oppure esce con 1 e il motivo della guardia.
+         - `configure apfs-local` — radice `<dati>/local/spike02`, creata.
+         - `configure external --apfs <punto> --exfat <punto>` — radici `<punto>/spike02`, create dopo la guardia; registra `DeviceIdentifier`.
+         - `configure sync-gdrive --my-drive <percorso di My Drive>` — radice `<percorso>/iMAGE-Surfer-Spike02`.
+         - `configure network-smb --share-dir <dir> --url smb://<utente>@127.0.0.1/<condivisione>` — `mountPoint = <dati>/mnt-smb`, `backingDir = <dir>`, radice `<mountPoint>/spike02`, con la corrispondente `<dir>/spike02`.
+      4. `VolumeInspector.facts(for:)` produce i `VolumeFacts` da queste fonti:
+         - valori di risorsa: `volumeUUIDString`, `volumeLocalizedFormatDescription`, `volumeIsLocal`, `volumeIsInternal`, `volumeSupportsPersistentIDs`;
+         - `statfs`: `f_fstypename` e `f_mntonname`;
+         - `FSEventsCopyUUIDForDevice(st_dev)`: un valore nullo diventa `nil`;
+         - per gli esterni, `diskutil info -plist <punto>` del volume: `DeviceIdentifier`, `VolumeName`, `ParentWholeDisk`, `APFSPhysicalStores`. Poi si risale al **disco fisico**: per APFS `APFSPhysicalStores[0].APFSPhysicalStore`, e da lì `ParentWholeDisk`; per ExFAT direttamente `ParentWholeDisk`. Da `diskutil info -plist <disco fisico>` si leggono `Internal`, `BusProtocol`, `VirtualOrPhysical`, `MediaName`, `SolidState`. **Non** si usano le chiavi del volume o del contenitore APFS: la sonda del 2026-11-26 mostra che il volume non ha `VirtualOrPhysical` e che il contenitore APFS è sempre `Virtual`, anche sul disco interno;
+         - per SMB, `smbutil statshares -m <punto>`: `SMB_VERSION`.
+      5. `VolumeGuard.check(_:config:facts:)` restituisce `.ok` oppure `.refused(String)`, con le regole di § *Guardie*.
+         - La sola eccezione è la variabile d'ambiente `FSBENCH_TEST_ALLOW_VIRTUAL=1`, che accetta `BusProtocol = Disk Image` sul disco fisico degli esterni.
+         - Quando l'eccezione viene usata, la guardia lo segnala, così che il `PartialRun` porti `testOnly: true`.
+      6. `ProcessRunner.run(_:_:timeout:)` è sincrono: `Process`, pipe per stdout e stderr, `DispatchSemaphore` con scadenza, `terminate()` alla scadenza. Restituisce stato, stdout e stderr.
+      7. `SMBMount`.
+         - `mount(url:at:password:)` chiama `NetFSMountURLSync` con utente dall'URL, la password passata in memoria, e mount options `{kNetFSMountAtMountDirKey: true}`.
+         - `password()` legge `SPIKE02_SMB_PASSWORD`, altrimenti `getpass("Password SMB: ")`.
+         - `unmount(at:)` esegue `diskutil unmount <punto>`.
+      8. `MountControl.cycle(for:config:)` restituisce `CycleResult` (`unmountMs`, `remountMs`, `facts` dopo il rimontaggio), oppure lancia `.notApplicable(motivo)`. Segue la tabella del piano:
+         - `apfs-local`: `.notApplicable("volume dati di sistema interno, non smontabile")`;
+         - esterni: `diskutil unmount` e `diskutil mount <DeviceIdentifier>`, con scadenza di 60 s;
+         - SMB: `SMBMount`;
+         - Drive: chiusura e riapertura dell'app, con le attese di 30 s e 120 s.
+
+         Dopo il rimontaggio, la guardia si riverifica e la radice deve essere leggibile.
+      9. `check-volumes` stampa, per ogni classe configurata, `VOLUME <classe> presente|assente uuid=<…> formato=<…> locale=<…> interno=<…> fisico=<…> archivioFSEvents=<uuid|assente> idPersistenti=<…> guardia=ok|<motivo>`. Esce con 0 se tutte sono presenti e con guardia `ok`, altrimenti con 1.
+      10. `mount-smb` e `unmount-smb` usano `SMBMount`.
+      11. `teardown [--class <c>|--all]`:
+          - rimuove **solo** le radici di prova, dopo la guardia; la cartella Drive finisce nel cestino di Drive;
+          - smonta SMB;
+          - non cancella mai partizioni;
+          - stampa `RIMOSSO <classe> <radice>`.
+      12. Test.
+          - `TestImage.make(format: .apfs | .exfat, volumeName:)` crea `<dati>/tests/<suite>-<UUID>/img.asif` da 64 MB e la monta **senza** `--nobrowse` in `<dir>/mnt`. `eject()` va chiamato in un `defer`.
+          - `VolumeGuardTests` verifica che vengano rifiutati:
+            - `apfs-local` fuori da `<dati>/local`;
+            - una classe esterna su un volume interno;
+            - una classe esterna su un'immagine disco, senza l'eccezione;
+            - una radice Drive fuori da `CloudStorage/GoogleDrive-*`;
+            - `network-smb` su un volume `apfs`.
+
+            E che venga accettata, con l'eccezione, un'immagine APFS chiamata `SPIKE02APFS`.
+          - `VolumeInspectorTests`, con oracoli dalla baseline:
+            - l'immagine ExFAT dà `supportsPersistentIDs == false` e `fsEventsStoreUUID != nil`;
+            - l'immagine APFS senza `--nobrowse` dà `fsEventsStoreUUID != nil`;
+            - una directory interna dà `isInternal == true`;
+            - sull'immagine APFS, `physicalDisk` è diverso dal `ParentWholeDisk` del volume, cioè la risalita passa da `APFSPhysicalStores`, e `busProtocol == "Disk Image"`; sull'immagine ExFAT, `physicalDisk` è il `ParentWholeDisk` del volume.
+          - `MountControlTests`, `@Suite(.serialized)`:
+            - un ciclo `external-apfs` sull'immagine APFS, con l'eccezione, lascia la radice di nuovo leggibile;
+            - `apfs-local` lancia `.notApplicable` con il motivo.
+
+      ## Verify
+      - Esegui `swift build --package-path Spikes/02-fsevents-identity`. Attesa: `Build complete!`.
+      - Esegui, con timeout 600 s, `swift test --package-path Spikes/02-fsevents-identity --filter "VolumeGuardTests|VolumeInspectorTests|MountControlTests"`. Attesa: tutti verdi.
+      - Esegui:
+
+        ```sh
+        D=$(mktemp -d)
+        FSBENCH_DATA_DIR=$D Spikes/02-fsevents-identity/.build/debug/fsbench configure apfs-local
+        FSBENCH_DATA_DIR=$D Spikes/02-fsevents-identity/.build/debug/fsbench check-volumes; echo "stato $?"
+        ```
+
+        Attesa: una riga `VOLUME apfs-local presente … guardia=ok` e `stato 0`.
+      - Esegui `mount | grep -c "02-fsevents-identity/.data/tests"`. Attesa: `0`.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-1 — ogni classe ha un comando `configure`, e `check-volumes` dichiara presenza, fatti e guardia per ciascuna.
+      - [ ] AC-1 — nessun contenuto di volume e nessuna password finiscono nel repository: la configurazione sta in `.data/`, che è ignorata.
+      - [ ] AC-7 — lo smontaggio di `apfs-local` è dichiarato non applicabile con il motivo, non sostituito da un altro volume; gli esterni virtuali sono rifiutati fuori dai test.
+      - [ ] Nessuna diagnostica e nessun volume di prova rimasto montato.
+
+      ## Blockers
+      None. I test usano solo immagini disco: il disco USB, SMB e Drive servono in TASK-07.
+  - id: TASK-03
+    title: Primitive di identità - campionamento, verdetti, scenari A1-A4 e prove M01-M10 della matrice di FR-054, con un processo figlio come altra applicazione
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      Per una classe configurata:
+      - `fsbench identity` esegue gli scenari A1–A4 sulle cinque primitive;
+      - `fsbench matrix` esegue le prove M01–M10.
+
+      Entrambi stampano una riga `PROVA` per ripetizione e scrivono un `PartialRun`. Le operazioni «di un'altra applicazione» le esegue un processo figlio reale.
+
+      ## Read
+      - Questo piano: § *Primitive di identità (AC-2)*, § *Prove della matrice di FR-054 (AC-6)*, § *Livello misurato di una riga*.
+      - `Spikes/04-crash-recovery/Sources/CrashKit/Steps.swift`: uso di `renamex_np` e `copyfile`.
+      - `Sources/ProbeKit/MountControl.swift`, `VolumeGuard.swift`, `Measurement.swift`, `TerminalLine.swift` (TASK-01 e TASK-02).
+
+      ## Change
+      - File nuovi in `Sources/ProbeKit/`: `IdentitySample.swift`, `IdentityVerdict.swift`, `ExternalOp.swift`, `IdentityTrials.swift`, `MatrixTrials.swift`.
+      - `Sources/fsbench/main.swift`: i sottocomandi `identity`, `matrix`, `external-op`.
+      - Test nuovi: `Tests/ProbeKitTests/IdentityVerdictTests.swift`, `IdentityTrialsTests.swift`.
+      - **Non-obiettivi:**
+        - nessun calcolo del livello di riga né della combinazione: sono funzioni pure di TASK-05;
+        - nessun evento FSEvents;
+        - nessun file creato o rimosso fuori dalla radice di prova della classe o della classe di destinazione.
+
+      ## Steps
+      1. `IdentitySample.capture(_ url:)`, dopo `removeAllCachedResourceValues()`, legge:
+         - `resourceId`: l'oggetto, per `isEqual`, più la sua `description` per il JSON;
+         - `fileId: UInt64?`, `documentId: Int?`, `volumeUUID: String?`;
+         - `inode` e `dev` da `stat`;
+         - il digest SHA-256 del contenuto.
+
+         `prepareTrackedCopy(from:to:)` copia la fixture, applica `chflags(path, UF_TRACKED)` (costante `0x40`) e registra `trackedFlagSet`. `bookmark(for:)` crea `bookmarkData()`.
+      2. `IdentityVerdict.evaluate(primitive:before:after:expectedURL:resolvedBookmark:)`, con questa precedenza:
+         - `non-disponibile` se la primitiva era nulla prima;
+         - `sopravvive` se `resourceId` è `isEqual`, oppure se il valore di `fileId`, `documentId` o `volumeUUID` è uguale;
+         - per il bookmark, `sopravvive` se `URL(resolvingBookmarkData:options: [.withoutUI, .withoutMounting], …)` risolve al percorso atteso (standardizzato, con i link simbolici risolti) **e** il digest coincide;
+         - `perso` altrimenti, con il motivo: valore diverso, risoluzione fallita con l'errore, oppure percorso diverso.
+      3. `ExternalOp`: `fsbench external-op <op> <argomenti>` esegue l'operazione e termina con 0, oppure con 1 e il messaggio.
+         - `rename <src> <dst>` e `move <src> <dst>`: `rename(2)`;
+         - `copy <src> <dst>`: `copyfile` con `COPYFILE_ALL`;
+         - `safe-save-cocoa <path>`: nuovi byte in un temporaneo della stessa cartella, poi `FileManager.replaceItemAt`;
+         - `safe-save-posix <path>`: scrittura di `.<nome>.tmp`, poi `rename(2)` sopra;
+         - `modify-in-place <path>`: `open(O_WRONLY|O_APPEND)` e scrittura di 16 byte `0xFF`;
+         - `move-cross <src> <dst>`: `FileManager.moveItem`;
+         - `delete <path>`: `unlink`.
+
+         Il banco lo invoca con `ProcessRunner`, sul percorso dell'eseguibile corrente risolto da `CommandLine.arguments[0]`.
+      4. `IdentityTrials.run(volumeClass:config:repetitions:print:) -> [IdentityCell]`, per ogni scenario e ripetizione:
+         - crea `identity/id-<scenario>-<n>.jpg` con `prepareTrackedCopy`; prende il campione e il bookmark;
+         - esegue lo scenario **dal processo del banco**:
+           - A1: `moveItem` a `id-<scenario>-<n>-r.jpg`;
+           - A2: `moveItem` in `identity/altra/`;
+           - A3: `moveItem` in `<radice della classe di destinazione>/identity-in/`;
+           - A4: un ciclo di `MountControl` per ripetizione, con tutti i file della ripetizione campionati dopo;
+         - per `sync-gdrive`, campiona subito e dopo 15 s, e il verdetto usa il secondo campione;
+         - valuta le cinque primitive e stampa `PROVA <classe> <scenario> #<n> resourceId=… fileId=… documentId=… volumeUuid=… bookmark=…`;
+         - rimuove i file della prova, sotto le sole radici di prova.
+
+         Quando un elemento manca, le celle sono `non-applicabile`, con questi motivi:
+         - classe di destinazione non configurata: `volume di destinazione non configurato`;
+         - `MountControl` lancia `.notApplicable`: il motivo che porta.
+      5. `MatrixTrials.run(volumeClass:config:repetitions:print:) -> [MatrixTrial]`, per ogni prova della tabella del piano:
+         - la coppia della fixture va in `matrix/<prova>-<n>/IMG.jpg` e `IMG.xmp`, con `UF_TRACKED` sull'immagine;
+         - M08a e M08b rimuovono prima il sidecar;
+         - M09 crea `indicizzata-a/` e `indicizzata-b/`;
+         - M07 e M10 usano la classe di destinazione;
+         - M01 agisce dal processo del banco, tutte le altre da `external-op`.
+
+         Dopo l'operazione, il banco valuta le primitive sulla posizione attesa dell'immagine e `sidecarAccanto`. Per M05 registra `distinctFromOriginal`, vero se `fileId`, `documentId` e `resourceId` della copia sono diversi da quelli dell'originale oppure nulli. Stampa `PROVA <classe> <prova> #<n> …` con le primitive e `sidecarAccanto=sì|no`.
+      6. In `main.swift`, `identity --class <c> [--repetitions N]` e `matrix --class <c> [--repetitions N]`, con 5 come predefinito:
+         - verificano la guardia della classe, e uscendo con 1 se la guardia rifiuta;
+         - eseguono le prove;
+         - scrivono il `PartialRun` con i `VolumeFacts` della classe e della destinazione;
+         - stampano `MISURA-PARZIALE <percorso>`.
+      7. Test.
+         - `IdentityVerdictTests`, di unità:
+           - ogni esito per ogni primitiva;
+           - un bookmark risolto a un percorso diverso dà `perso`;
+           - una primitiva nulla prima dà `non-disponibile`, anche se dopo non è nulla.
+         - `IdentityTrialsTests`, `@Suite(.serialized)`, con `withTemporaryDataDirectory` e `apfs-local` configurata; oracoli dalla baseline:
+           - A1, 1 ripetizione: `fileId`, `documentId` e `resourceId` danno `sopravvive`;
+           - M04a: `documentId=sopravvive` e `fileId=perso`;
+           - M05: `distinctFromOriginal == true`;
+           - A4 su `apfs-local`: `non-applicabile`, con il motivo;
+           - A3 e A4 su un'immagine APFS di prova configurata come `external-apfs`, con `FSBENCH_TEST_ALLOW_VIRTUAL=1`: le prove si completano e dopo A4 il volume è di nuovo montato.
+
+      ## Verify
+      - Esegui `swift build --package-path Spikes/02-fsevents-identity`. Attesa: `Build complete!`.
+      - Esegui, con timeout 600 s, `swift test --package-path Spikes/02-fsevents-identity --filter "IdentityVerdictTests|IdentityTrialsTests"`. Attesa: tutti verdi.
+      - Esegui:
+
+        ```sh
+        D=$(mktemp -d); R=$(mktemp -d); B=Spikes/02-fsevents-identity/.build/debug/fsbench
+        FSBENCH_DATA_DIR=$D FSBENCH_RUNS_DIR=$R $B configure apfs-local
+        FSBENCH_DATA_DIR=$D FSBENCH_RUNS_DIR=$R $B identity --class apfs-local --repetitions 1
+        ```
+
+        Attesa:
+        - una riga `PROVA apfs-local A1-rename #1` con `fileId=sopravvive`;
+        - una riga `A4-unmount-remount` con `non-applicabile`;
+        - una riga `MISURA-PARZIALE`.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-2 — ogni cella primitiva × scenario registra le ripetizioni eseguite e quelle riuscite, e le stampa prova per prova.
+      - [ ] AC-6 — le prove M01–M10 registrano, per ogni ripetizione, le primitive, `sidecarAccanto` e, per M05, la distinzione della copia.
+      - [ ] AC-7 — `non-disponibile` e `non-applicabile` sono distinti da `perso` e portano il motivo; nessuna primitiva sostituisce un'altra.
+      - [ ] Le operazioni «di un'altra applicazione» sono eseguite da un processo figlio reale.
+      - [ ] Nessuna diagnostica, e nessun file fuori dalle radici di prova.
+
+      ## Blockers
+      None.
+  - id: TASK-04
+    title: Registratore FSEvents e prove E01-E07 su consegna, smontaggio-rimontaggio, identificatore persistito e cronologia non disponibile, con le prove manuali
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-03
+    body: |-
+      ## Objective
+      `fsbench events --class <c>` esegue le prove E01–E07 sulla classe e scrive un `PartialRun`. Ogni prova registra i flag effettivamente ricevuti. Tre sottocomandi interattivi coprono le prove manuali: rinomina remota su Drive, estrazione del disco senza espulsione, cancellazione della partizione.
+
+      ## Read
+      - Questo piano: § *Eventi (AC-3)*, § *Primitive di identità* (punto su `UF_TRACKED`), § *Smontaggio e rimontaggio per classe*.
+      - `CoreServices/FSEvents.h` dell'SDK: i flag `kFSEventStreamCreateFlag*` ed `kFSEventStreamEventFlag*`, `kFSEventStreamEventExtendedDataPathKey`, `kFSEventStreamEventExtendedFileIDKey`, `FSEventsCopyUUIDForDevice`.
+      - `Sources/ProbeKit/ExternalOp.swift`, `MountControl.swift`, `IdentitySample.swift`.
+
+      ## Change
+      - File nuovi in `Sources/ProbeKit/`: `EventFlags.swift`, `EventRecorder.swift`, `EventTrials.swift`, `ManualTrials.swift`.
+      - `Sources/fsbench/main.swift`: i sottocomandi `events`, `remote-change`, `unplug-cycle`, `erase-history`.
+      - Test nuovi: `Tests/ProbeKitTests/EventFlagsTests.swift`, `EventRecorderTests.swift`.
+      - **Non-obiettivi:**
+        - nessun debounce né riconciliatore, che sono il prodotto;
+        - nessun `FSEventsPurgeEventsForDeviceUpToEventId`;
+        - nessun `sudo`;
+        - `UF_TRACKED` solo in E07.
+
+      ## Steps
+      1. `EventFlags.decode(_ flags: UInt32) -> [String]`. Restituisce i nomi senza prefisso: `MustScanSubDirs`, `UserDropped`, `KernelDropped`, `EventIdsWrapped`, `HistoryDone`, `RootChanged`, `Mount`, `Unmount`, `ItemCreated`, `ItemRemoved`, `ItemInodeMetaMod`, `ItemRenamed`, `ItemModified`, `ItemFinderInfoMod`, `ItemChangeOwner`, `ItemXattrMod`, `ItemIsFile`, `ItemIsDir`, `ItemIsSymlink`, `OwnEvent`, `ItemIsHardlink`, `ItemIsLastHardlink`, `ItemCloned`. Un bit sconosciuto diventa `bit<n>`.
+      2. `EventRecorder`, `final class`, `@unchecked Sendable`.
+         - `init(paths:sinceWhen:latency:)`, con `kFSEventStreamEventIdSinceNow` e 0,05 s come predefiniti.
+         - `start()` usa `FSEventStreamCreate` con i flag `FileEvents | NoDefer | WatchRoot | UseCFTypes | UseExtendedData` e `FSEventStreamSetDispatchQueue`. Il contesto è un puntatore `Unmanaged` trattenuto.
+         - Il callback legge un `CFArray` di `CFDictionary`, con le chiavi `path` e `fileID`, e aggiunge sotto `NSLock` un `RecordedEvent`: `path`, `flags`, `eventId`, `fileID?`, `uptimeNs`.
+         - Metodi: `events()`, `waitFor(timeout:where:) -> RecordedEvent?` con un ciclo da 10 ms, `flush()` (`FSEventStreamFlushSync`), `stop()` (stop, invalidate, release), `lastEventId`.
+         - `static func storeUUID(forPath:) -> String?`.
+      3. `EventTrials.run(volumeClass:config:repetitions:print:) -> [EventTrial]`. Un evento corrisponde a un'operazione se il suo percorso, standardizzato e con i link risolti, è quello del bersaglio, o quello vecchio per una rinomina. La latenza è `(uptimeNs dell'evento − uptimeNs di fine operazione) / 1e6`. L'attesa scade dopo 10 s, 30 s per `sync-gdrive`.
+         - **E01** — il banco esegue in `events/` creazione, rinomina, modifica ed eliminazione. `delivered` è vero se tutte e quattro hanno un evento.
+         - **E02** — le stesse operazioni via `external-op`.
+         - **E03**:
+           - SMB: le operazioni si eseguono in `<backingDir>/spike02/events/`, e gli eventi si cercano sotto il punto di montaggio, sullo stesso percorso relativo;
+           - Drive: è manuale (passo 4);
+           - APFS ed esterni: `notApplicableReason = "un solo Mac: nessun altro client"`.
+         - **E04** — due registratori, uno sulla radice e uno sul genitore del punto di montaggio, poi un ciclo di `MountControl`.
+           - Raccoglie i flag fino a 10 s dopo lo smontaggio e fino a 10 s dopo il rimontaggio.
+           - Poi scrive un file e attende 10 s sul registratore della radice **già aperto**: il risultato è `streamSurvivesRemount`.
+           - `.notApplicable` diventa `notApplicableReason`.
+         - **E05** — il banco scrive un file e salva `storeUUID` e `lastEventId`, poi ferma il registratore.
+           - Esegue 3 modifiche; per esterni e SMB c'è un ciclo di `MountControl` prima delle modifiche.
+           - Apre un nuovo registratore con `sinceWhen` uguale all'id salvato, e attende `HistoryDone` per al massimo 30 s.
+           - Registra `replayed` (quante delle 3 sono arrivate), `expected = 3` e i due UUID.
+         - **E06-H1** — un registratore con `sinceWhen = 1` sulla radice raccoglie i flag fino a `HistoryDone`, al massimo 30 s.
+         - **E06-H3** — su SMB, se `storeUUID` è `nil`, registra `note = "archivio assente"` insieme ai flag di H1.
+         - **E07** — su un file con `UF_TRACKED`, il banco esegue rinomina ed eliminazione. `delivered` vale per ciascuna.
+
+         Per ogni ripetizione stampa `PROVA <classe> <prova> #<n> consegnato=… latenzaMs=… flag=<a|b|…>`.
+      4. `ManualTrials`.
+         - **`remote-change --class sync-gdrive [--repetitions 3]`** — crea `events/remote-<n>.jpg` e attende il caricamento (`ubiquitousItemIsUploadedKey`; se non risponde, attende Invio).
+           - Stampa `AZIONE: nel sito web di Google Drive rinomina iMAGE-Surfer-Spike02/events/remote-<n>.jpg in remote-<n>-web.jpg`.
+           - Attende fino a 120 s l'evento sul nuovo nome.
+           - Scrive `E03-other-client` con `manual: true`. La latenza parte dalla stampa ed è dichiarata come limite superiore.
+         - **`unplug-cycle --class external-apfs|external-exfat [--repetitions 3]`** — prepara due registratori, sulla radice e su `/Volumes`, più un file con `UF_TRACKED` campionato con il suo bookmark.
+           - Stampa `AZIONE: estrai il disco USB SENZA espellerlo` e attende fino a 120 s che il punto di montaggio sparisca.
+           - Stampa `AZIONE: ricollega il disco` e attende fino a 180 s che ricompaia.
+           - Registra:
+             - i flag;
+             - i verdetti delle primitive, come `IdentityCell` dello scenario `A5-unplug`;
+             - se il flusso già aperto consegna ancora un evento: `E04-unmount-remount` con `manual: true`.
+         - **`erase-history --class external-apfs|external-exfat --consenti-cancellazione`** — senza l'opzione esce con 2.
+           - Scrive un file, salva `storeUUID` e `lastEventId`.
+           - Riverifica la guardia, poi esegue `diskutil eraseVolume <APFS|ExFAT> <SPIKE02APFS|SPIKE02EXFAT> <DeviceIdentifier>` e ricrea la radice.
+           - Riproduce con `sinceWhen` uguale all'id salvato, al massimo 30 s.
+           - Scrive `E06-H2`, con gli UUID prima e dopo e i flag.
+      5. In `main.swift`, `events --class <c> [--repetitions N]` scrive un `PartialRun` con `kind = events`; i comandi manuali scrivono `kind = manual`.
+      6. Test.
+         - `EventFlagsTests`:
+           - `ItemCreated|ItemIsFile` dà esattamente `["ItemCreated","ItemIsFile"]`;
+           - un bit sconosciuto dà `bit<n>`.
+         - `EventRecorderTests`, `@Suite(.serialized)`:
+           - su una directory temporanea del volume interno, una creazione produce `ItemCreated` entro 5 s, con `fileID` uguale a `st_ino`;
+           - una rinomina via `external-op` produce `ItemRenamed`;
+           - su un'immagine APFS di prova, con l'eccezione dei test: il ciclo di E04 si completa e il volume è di nuovo montato;
+           - E05 registra `storeUUIDBefore` non nullo.
+
+           Non si asseriscono flag specifici di smontaggio: sono la misura, non l'oracolo dello strumento.
+
+      ## Verify
+      - Esegui `swift build --package-path Spikes/02-fsevents-identity`. Attesa: `Build complete!`.
+      - Esegui, con timeout 600 s, `swift test --package-path Spikes/02-fsevents-identity --filter "EventFlagsTests|EventRecorderTests"`. Attesa: tutti verdi.
+      - Esegui, con `D` e `R` temporanei come in TASK-03, `configure apfs-local` e poi `events --class apfs-local --repetitions 1`. Attesa:
+        - righe `PROVA apfs-local E01-local-write #1 consegnato=sì`;
+        - `E04-unmount-remount` con `non-applicabile`, perché il volume interno non è smontabile;
+        - `E05-persisted-id` eseguita senza ciclo di smontaggio, con `replayed=` e `expected=3`;
+        - una riga per `E07-tracked-rename`.
+      - Esegui `.build/debug/fsbench erase-history --class external-apfs; echo "stato $?"` dalla radice del pacchetto. Attesa: `stato 2`, senza alcuna azione.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-3 — per ogni classe il banco registra i flag a smontaggio e a rimontaggio, se il flusso sopravvive, se l'id persistito è applicabile, e che cosa si osserva con la cronologia non disponibile (H1, H2, H3).
+      - [ ] AC-4 — E01, E02 ed E03 producono la consegna e la latenza su cui decide la regola di TASK-05.
+      - [ ] AC-7 — le prove impossibili su una classe portano `notApplicableReason`, e la provocazione distruttiva è protetta da guardia e opzione esplicita.
+      - [ ] Nessuna diagnostica e nessun volume di prova rimasto montato.
+
+      ## Blockers
+      None. Le prove manuali si eseguono in TASK-07.
+  - id: TASK-05
+    title: File non materializzati e trasferimenti, costo di enumerazione, regole pure di livello, combinazione e meccanismo, combine e run-all
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-03
+      - TASK-04
+    body: |-
+      ## Objective
+      Il banco completa le misure e le conclusioni calcolate.
+
+      - **Misure.** `dataless prepare|run` produce i trasferimenti, con il controllo positivo, e i segnali di distinguibilità; `enumeration` produce il costo di 1.000 file.
+      - **Conclusioni.** Tre funzioni pure decidono livello di riga, combinazione adottata e meccanismo per classe; `combine` unisce i parziali in una sola misura e la invalida se un oracolo è cieco.
+      - **Esecuzione.** `run-all` esegue tutte le prove automatiche.
+
+      ## Read
+      - Questo piano: § *File non materializzati e trasferimenti (AC-5)*, § *Costo di enumerazione e meccanismo di aggiornamento (AC-4)*, § *Livello misurato di una riga*, § *Misura e uscita a terminale*.
+      - `Sources/ProbeKit/Measurement.swift`, `Fixtures.swift` (`makeNoiseJPEG`), `SMBMount.swift`, `MountControl.swift`.
+      - `sys/resource.h` e `sys/stat.h` dell'SDK: le costanti di § *Baseline*.
+
+      ## Change
+      - File nuovi in `Sources/ProbeKit/`: `TrafficCounter.swift`, `DatalessProbe.swift`, `DatalessTrials.swift`, `EnumerationCost.swift`, `MatrixRule.swift`, `IdentityCombination.swift`, `MechanismRule.swift`, `Combine.swift`, `RunAll.swift`.
+      - `Sources/fsbench/main.swift`: i sottocomandi `dataless prepare`, `dataless run`, `enumeration`, `combine`, `run-all`.
+      - Test nuovi in `Tests/ProbeKitTests/`: `TrafficCounterTests.swift`, `DatalessProbeTests.swift`, `MatrixRuleTests.swift`, `IdentityCombinationTests.swift`, `MechanismRuleTests.swift`, `CombineTests.swift`.
+      - **Non-obiettivi:**
+        - nessuna soglia diversa da quelle del piano (600 ms, 30 s, 50%);
+        - nessuna esecuzione sui volumi reali: è TASK-07.
+
+      ## Steps
+      1. `TrafficCounter.loopbackBytes() -> (inBytes: UInt64, outBytes: UInt64)`: `getifaddrs` e `if_data` dell'interfaccia `lo0` (`ifi_ibytes`, `ifi_obytes`).
+      2. `DatalessProbe`:
+         - `isDataless(_:)`: `lstat`, poi `st_flags & 0x40000000`;
+         - `blocks(_:)`;
+         - `signals(for:) -> [DatalessSignal]`: `SF_DATALESS`, `st_blocks == 0`, `ubiquitousItemDownloadingStatus`, `isUbiquitousItem`, dimensione logica;
+         - `withMaterializationOff(_ body:)`: `setiopolicy_np(3, 1, 1)` sul thread, `body`, poi ripristino con `setiopolicy_np(3, 1, 0)`. Lancia un errore se la chiamata non restituisce 0.
+      3. `DatalessTrials`.
+         - **`prepare(volumeClass:config:)`**: 24 file `makeNoiseJPEG` 1200×900, qualità 0,9, seed = indice. Vanno in `dataless/<op>/D<nn>.jpg`: 3 per ciascuna operazione da O1 a O6, più 1 per operazione nella sottocartella `materialize-off/`.
+           - Drive: attesa del caricamento (`ubiquitousItemIsUploadedKey`, altrimenti Invio); poi `FileManager.default.evictUbiquitousItem(at:)` su ogni file; se lancia, stampa `AZIONE: in Finder, tasto destro su iMAGE-Surfer-Spike02/dataless → Rimuovi download`; poi attende fino a 600 s che tutti siano `dataless`. Registra `evictionMethod` (`api` oppure `finder`).
+           - SMB: scrittura in `<backingDir>/spike02/dataless/…`.
+         - **`run(volumeClass:config:)`**: se su Drive un file non è `dataless`, stampa `PREPARAZIONE_MANCANTE <file>` ed esce con 1. Altrimenti, per O0…O6 e per ogni file, nell'ordine del piano:
+           - O1 enumera la **sola** sottocartella `dataless/O1-enumerate/`;
+           - Drive: `transferred = datalessBefore && !datalessAfter`;
+           - SMB: rimontaggio prima di ogni operazione, contatori prima e dopo, `transferred = (Δin − mediana di O0) ≥ 0,5 × sizeBytes`;
+           - stampa `PROVA <classe> <op> #<n> trasferito=sì|no deltaByte=… errore=…`.
+
+           Poi, su Drive, la variante `materialize-off`, con `withMaterializationOff`. Infine registra i segnali di un file non toccato. Per SMB registra il segnale di classe `volumeIsLocal = false`.
+      4. `EnumerationCost.run(volumeClass:config:repetitions:)`:
+         - crea, se mancano, 1.000 copie della fixture in `enum/`;
+         - per ogni ripetizione (rimontando per SMB) misura con `DispatchTime` l'enumerazione con le chiavi del piano e `.skipsSubdirectoryDescendants`, `.skipsHiddenFiles`, leggendo davvero i valori;
+         - calcola p50 e p95.
+      5. `MatrixRule.level(trial:combination:) -> String` segue § *Livello misurato di una riga* alla lettera. Una primitiva `non-disponibile` non è mai una via diretta.
+      6. `IdentityCombination.best(trials:) -> [String]`:
+         - enumera tutti i 31 sottoinsiemi non vuoti delle cinque primitive;
+         - per ciascuno conta le celle prova × classe al livello `supportato`;
+         - sceglie il massimo; a parità, il sottoinsieme con meno primitive; poi quello senza `documentId`; poi l'ordine lessicografico, per determinismo.
+      7. `MechanismRule.decide(stats:) -> (mechanism, limited, reasons)` applica la tabella e le condizioni di «limitato» del piano. Il confronto della soglia è `p95 ≤ 600`. Le ragioni sono frasi fisse, per esempio `E03 consegnato 0/5`, `riga 4 scende a best-effort`, `O5-image-metadata trasferisce`.
+      8. `Combine.merge(partials:) -> Measurement`:
+         - rifiuta due parziali con lo stesso `kind` e la stessa classe, nominandoli;
+         - `testOnly` è l'OR dei parziali;
+         - calcola `adoptedCombination`, poi `matrixLevels`, poi `mechanisms`;
+         - se O6 non risulta trasferito in tutte le ripetizioni di una classe, aggiunge `invalid: ["oracolo cieco: O6 su <classe>"]`.
+
+         `fsbench combine <file>… --out <percorso>` stampa `MISURA <percorso>`; con `invalid` non vuoto stampa `MISURA NON VALIDA` ed esce con 1.
+      9. `run-all` scorre le classi configurate in quest'ordine: `apfs-local`, `external-apfs`, `external-exfat`, `network-smb`, `sync-gdrive`. Per ciascuna:
+         - verifica la guardia;
+         - esegue `identity`, `matrix`, `events`, `enumeration`;
+         - per SMB esegue `dataless prepare` e `run`; per Drive esegue solo `dataless run`, che richiede un `prepare` già fatto;
+         - stampa `RIEPILOGO <classe> prove=<n> parziali=<percorsi>`.
+
+         Una classe non configurata stampa `SALTATA <classe> non configurata`. Lo stato d'uscita è 1 se una classe configurata ha fallito.
+      10. Test.
+          - `TrafficCounterTests`: un server e un client TCP su `127.0.0.1`, in thread separati, scambiano 4 MiB; il delta di `inBytes` di `lo0` deve essere ≥ 4 MiB.
+          - `DatalessProbeTests`:
+            - un file locale non è `dataless`;
+            - la decodifica di `0x40000000` dà vero;
+            - `withMaterializationOff` restituisce senza errore e ripristina.
+          - `MatrixRuleTests`:
+            - una riga per regola;
+            - M05 con copia non distinta non è `supportato`;
+            - una primitiva `non-disponibile` non rende mai `supportato` (AC-7);
+            - il caso 4/5 dà `best-effort`.
+          - `IdentityCombinationTests`, su prove sintetiche:
+            - se `{fileId}` dà 8 celle e `{fileId, documentId}` ne dà 9, vince la coppia;
+            - a parità vince l'insieme più piccolo, poi quello senza `documentId`.
+          - `MechanismRuleTests`:
+            - i quattro rami;
+            - il bordo: 600,0 ms ammesso, 600,1 no;
+            - ogni condizione di «limitato» produce la sua ragione.
+          - `CombineTests`:
+            - due parziali si uniscono;
+            - un duplicato è rifiutato;
+            - O6 non trasferito dà `invalid` non vuoto;
+            - `testOnly` si propaga.
+
+      ## Verify
+      - Esegui `swift build --package-path Spikes/02-fsevents-identity`. Attesa: `Build complete!`.
+      - Esegui, con timeout 600 s, `swift test --package-path Spikes/02-fsevents-identity --filter "TrafficCounterTests|DatalessProbeTests|MatrixRuleTests|IdentityCombinationTests|MechanismRuleTests|CombineTests"`. Attesa: tutti verdi.
+      - Esegui, con `D` e `R` temporanei, `configure apfs-local`, poi `run-all`, poi `combine $R/*.json --out $R/m.json`. Attesa:
+        - `RIEPILOGO apfs-local`;
+        - `SALTATA` per le altre quattro classi;
+        - `MISURA $R/m.json`, con un meccanismo per `apfs-local` nel JSON.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-4 — `MechanismRule` decide il meccanismo e lo stato «limitato» con le soglie del piano, e ogni decisione porta le sue ragioni misurate.
+      - [ ] AC-5 — per Drive e SMB ogni operazione ha un oracolo di trasferimento; O6 è il controllo positivo, e un oracolo cieco invalida la misura; i segnali di distinguibilità sono registrati.
+      - [ ] AC-6 — `MatrixRule` e `IdentityCombination` sono funzioni pure, calcolate da `combine` sui dati e non scritte a mano.
+      - [ ] AC-7 — una primitiva non disponibile non porta mai una riga a `supportato`.
+      - [ ] Nessuna diagnostica.
+
+      ## Blockers
+      None.
+  - id: TASK-06
+    title: Integrazione dello strumento sul binario reale con immagini disco di prova - catena configure, prove, combine, oracoli della baseline e controlli negativi
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-05
+    body: |-
+      ## Objective
+      `FsbenchIntegrationTests` dimostra che lo strumento, eseguito come binario reale, misura ciò che dichiara. Gli oracoli sono i fatti già osservati in baseline, così un difetto dello strumento fa fallire il test invece di produrre un esito plausibile. I controlli negativi dimostrano che le guardie possono rifiutare.
+
+      ## Read
+      - `Spikes/04-crash-recovery/Tests/CrashKitTests/CrashbenchIntegrationTests.swift`: come si individua ed esegue il binario reale da un test.
+      - `Tests/ProbeKitTests/TestSupport.swift`: `TestImage`, `withTemporaryDataDirectory`.
+      - Questo piano: § *Baseline* (riga della sonda delle primitive e riga della sonda `UF_TRACKED`), § *Strategia di test*.
+
+      ## Change
+      - File nuovo: `Tests/ProbeKitTests/FsbenchIntegrationTests.swift`.
+      - `TestSupport.swift`: `runFsbench(_ args:, env:) -> (status, stdout, stderr)`, sul binario `ProbePaths.packageRoot/.build/debug/fsbench`.
+      - **Non-obiettivi:** nessuna modifica ai sorgenti di `ProbeKit`. Un difetto trovato qui si corregge nel task che possiede il file, aggiungendo un test che lo riproduce.
+
+      ## Steps
+      1. Crea `@Suite(.serialized) struct FsbenchIntegrationTests`. Ogni test usa `D` e `R` temporanei sotto `.data/tests/`, `FSBENCH_TEST_ALLOW_VIRTUAL=1`, e due immagini di prova montate **senza** `--nobrowse`: APFS `SPIKE02APFS` ed ExFAT `SPIKE02EXFAT`. L'espulsione avviene in un `defer`.
+      2. **Configurazione.** `configure apfs-local` e `configure external --apfs <mnt APFS> --exfat <mnt ExFAT>`, poi `check-volumes`. Attesa:
+         - stato 0;
+         - tre righe `VOLUME` con `guardia=ok`;
+         - `idPersistenti=false` per `external-exfat`.
+      3. **Primitive, oracoli della baseline.**
+         - `identity --class external-exfat --repetitions 1`: ogni riga `A1-rename` contiene `fileId=non-disponibile`.
+         - `identity --class apfs-local --repetitions 1`: la riga `A1-rename` contiene `fileId=sopravvive documentId=sopravvive`, e la riga `A4-unmount-remount` contiene `non-applicabile`.
+         - `matrix --class apfs-local --repetitions 1`: la riga `M04a-ext-safe-save-cocoa` contiene `documentId=sopravvive` e `fileId=perso`; la riga `M05-ext-copy-pair` dà una copia distinta.
+      4. **Eventi.**
+         - `events --class external-apfs --repetitions 1`: esiste una riga `E04-unmount-remount #1`, e dopo il comando il volume di prova è di nuovo montato (`mount` contiene il suo punto).
+         - `events --class apfs-local --repetitions 1`: `E01-local-write #1 consegnato=sì`.
+      5. **Enumerazione e combinazione.**
+         - `enumeration --class apfs-local --repetitions 1` stampa una riga `PROVA apfs-local E-enum`.
+         - `combine $R/*.json --out $R/m.json` esce con 0, e il JSON si decodifica come `Measurement` con:
+           - `testOnly == true`;
+           - `mechanisms` per le tre classi configurate;
+           - `adoptedCombination` non vuoto;
+           - `invalid` vuoto, perché le classi senza file non materializzati non hanno O6.
+      6. **Controlli negativi.**
+         - Senza `FSBENCH_TEST_ALLOW_VIRTUAL`, `configure external --apfs <mnt APFS> …` esce con 1, e lo stderr contiene `Disk Image`.
+         - `erase-history --class external-apfs` senza `--consenti-cancellazione` esce con 2, e il volume resta intatto: la radice e un file sentinella esistono ancora.
+         - `teardown --all` rimuove le radici `spike02`, ma un file sentinella creato accanto alla radice, sul volume di prova, resta.
+      7. **Stato finale.** Nessun volume di `.data/tests` resta montato.
+
+      ## Verify
+      - Esegui, con timeout 900 s, `swift test --package-path Spikes/02-fsevents-identity --filter FsbenchIntegrationTests`. Attesa: tutti verdi.
+      - Esegui, con timeout 900 s, `swift test --package-path Spikes/02-fsevents-identity`. Attesa: tutte le suite verdi, cioè questa più quelle di TASK-01…TASK-05.
+      - Esegui `mount | grep -c "02-fsevents-identity/.data/tests"`. Attesa: `0`.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-1 — la catena `configure` → `check-volumes` funziona sul binario reale, e la guardia rifiuta un esterno virtuale fuori dai test.
+      - [ ] AC-2 — sul binario reale, la rinomina su APFS conserva l'identificatore di file, ed ExFAT lo dà `non-disponibile`: fatti della baseline riprodotti dallo strumento.
+      - [ ] AC-3 — il ciclo di smontaggio e rimontaggio si completa e lascia il volume montato.
+      - [ ] AC-4, AC-6 — `combine` produce meccanismi e combinazione dai dati.
+      - [ ] AC-7 — `non-applicabile` e `non-disponibile` arrivano fino alla riga `PROVA`; la cancellazione non avviene senza consenso esplicito; `teardown` non tocca nulla fuori dalle radici di prova.
+
+      ## Blockers
+      None.
+  - id: TASK-07
+    title: PROCEDURE.md per i quattro tipi di volume, esecuzione completa sui volumi reali, misura versionata, RESULT.md con gli esiti su ADR-011, ADR-012 e la matrice di FR-054
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      Questo task produce l'evidenza finale del cancello:
+      - `PROCEDURE.md` permette a un altro sviluppatore di predisporre i quattro tipi di volume e di eseguire il banco;
+      - la misura completa, eseguita seguendo quella procedura, è versionata come **unico** JSON in `measurements/`;
+      - `RESULT.md` pubblica ogni tabella di AC-2…AC-7 e l'esito su ADR-011 e ADR-012, con ogni cifra presa dal JSON;
+      - `SINTESI.md` ne dà la versione in linguaggio semplice, come per i cancelli n°1 e n°4.
+
+      ## Read
+      - `Spikes/04-crash-recovery/PROCEDURE.md`, `RESULT.md` e `SINTESI.md`: tono, struttura, e il modo in cui ogni cifra rimanda al `measurementId`.
+      - `docs/PRD.md`:
+        - riga 534, ADR-011;
+        - riga 535, ADR-012;
+        - righe 555-570, FR-006…FR-018;
+        - righe 639-655, FR-054 e FR-055;
+        - riga 705, FR-091;
+        - riga 755, NFR-A9;
+        - righe 782 e 786, NFR-I6 e NFR-I10.
+      - Questo piano: tutte le sezioni di § *Soluzione tecnica*, in particolare le regole e § *Limiti dichiarati*.
+      - `Sources/ProbeKit/Measurement.swift`.
+
+      ## Change
+      - File nuovi in `Spikes/02-fsevents-identity/`: `PROCEDURE.md`, `RESULT.md`, `SINTESI.md`, ed esattamente **un** file `measurements/<measurementId>.json`.
+      - `README.md`: i rimandi.
+      - **Non-obiettivi:**
+        - nessuna modifica a `docs/PRD.md`: i testi di sostituzione stanno in `RESULT.md`;
+        - nessuna modifica alle regole o alle soglie per «far chiudere» un esito;
+        - nessun altro protocollo, servizio o volume al posto di quelli scelti.
+
+      ## Steps
+      1. Scrivi `PROCEDURE.md`, rivolto a un altro sviluppatore, con queste sezioni:
+         1. **Prerequisiti** — quelli di § *Baseline*, con un avviso: la partizione del disco USB **cancella** il disco. Va bene un disco rigido, un SSD o una chiavetta USB da almeno 1 GB: ciò che si misura dipende dal file system e dal collegamento esterno, non dal supporto.
+         2. **Build** — `swift build --package-path Spikes/02-fsevents-identity`; nella procedura si usa `B=Spikes/02-fsevents-identity/.build/debug/fsbench`.
+         3. **APFS locale** — `$B configure apfs-local`.
+         4. **Volume esterno**. La sezione contiene, **testuale**, il blocco «Preparare la chiavetta o il disco USB» riportato qui sotto, poi `$B configure external --apfs /Volumes/SPIKE02APFS --exfat /Volumes/SPIKE02EXFAT`. Le etichette dell'interfaccia vanno verificate su macOS durante il passo 2, e corrette se differiscono.
+
+            > **Preparare la chiavetta o il disco USB (passo passo, una sola volta, circa 5 minuti)**
+            >
+            > 1. Scegli una chiavetta o un disco USB da almeno 1 GB che **non contiene nulla che ti serve**: il punto 5 lo cancella per intero.
+            > 2. **Prima** di collegarlo, esegui nel Terminale `diskutil list external physical` e guarda l'output: elenca i dischi esterni già collegati, e di solito è vuoto.
+            > 3. Collega la chiavetta, attendi una decina di secondi e riesegui `diskutil list external physical`. Il disco comparso adesso, nella forma `/dev/diskN (external, physical)`, è la chiavetta: annota il numero `N`.
+            > 4. Controlla che sia il disco giusto con `diskutil info diskN | grep -E "Media Name|Protocol|Disk Size|Device Location"`, sostituendo `N`: `Protocol` deve essere `USB`, `Device Location` deve essere `External`, e nome e dimensione devono corrispondere alla chiavetta. Se qualcosa non torna, fermati.
+            > 5. Esegui **tu** la partizione, sostituendo `N`: `diskutil partitionDisk diskN GPT APFS SPIKE02APFS 50% ExFAT SPIKE02EXFAT R`. Il comando cancella il disco e crea due volumi, metà APFS e metà ExFAT. Se risponde con un errore di permessi, ripetilo con `sudo` davanti.
+            > 6. Se macOS chiede se usare i nuovi volumi con **Time Machine**, rispondi di no.
+            > 7. Escludi i due volumi da Spotlight, così l'indicizzazione non li tiene occupati durante gli smontaggi: apri **Impostazioni di Sistema → Spotlight → Privacy della ricerca…**, fai clic su **+**, scegli `SPIKE02APFS`, ripeti per `SPIKE02EXFAT`, poi fai clic su **Fine**.
+            > 8. Verifica nel Terminale:
+            >    - `ls /Volumes | grep SPIKE02` deve elencare `SPIKE02APFS` e `SPIKE02EXFAT`;
+            >    - `diskutil info /Volumes/SPIKE02EXFAT | grep "File System Personality"` deve riportare `ExFAT`.
+            > 9. Lascia la chiavetta collegata, senza espellerla, per tutta la durata delle prove. La estrarrai solo quando una prova manuale te lo chiederà.
+         5. **Cartella sincronizzata** — il servizio è **Google Drive per desktop**, account personale, `My Drive` in modalità streaming. La sezione contiene, **testuale**, il blocco «Preparare Google Drive» riportato qui sotto, che comprende `configure sync-gdrive` e `dataless prepare`. Le etichette dell'interfaccia di macOS e di Google Drive vanno verificate durante il passo 2, e corrette se differiscono. Nel documento versionato l'account resta un segnaposto, `<account>`: nessun indirizzo reale.
+
+            > **Preparare Google Drive (passo passo, una sola volta, circa 10 minuti più il caricamento)**
+            >
+            > 1. Avvia Google Drive per desktop con `open -a "Google Drive"` e attendi che la sua icona compaia nella barra dei menu.
+            > 2. Fai clic sull'icona nella barra dei menu, poi sull'ingranaggio, e scegli **Preferenze**. Controlla che sia collegato il tuo account **personale**; se ce n'è più di uno, ricorda quale userai.
+            > 3. Sempre nelle Preferenze, nella sezione di **Il mio Drive**, scegli **Streaming dei file** (in inglese *Stream files*), non il mirroring. Salva, se richiesto.
+            > 4. Trova la cartella di Il mio Drive dell'account personale con `ls -d ~/Library/CloudStorage/GoogleDrive-*/"My Drive"`. Ogni percorso contiene l'indirizzo del proprio account: scegli quello personale e copia il percorso completo. Non va scritto in nessun file del repository.
+            > 5. Verifica lo streaming con `find "<percorso del punto 4>" -maxdepth 3 -type f -exec stat -f %Sf {} + | sort | uniq -c`. Se il tuo Drive contiene file, deve comparire almeno una riga con `dataless`, cioè file che non sono scaricati sul Mac. Se non compare mai, torna al punto 3.
+            > 6. Concedi i permessi adesso, così non interrompono le prove automatiche:
+            >    - esegui `ls "<percorso del punto 4>"`. Se macOS chiede di consentire all'app da cui lanci i comandi (Terminale o VS Code) di accedere ai file di Google Drive, scegli **Consenti**;
+            >    - esegui `osascript -e 'quit app "Google Drive"'` e poi `open -a "Google Drive"`. Se macOS chiede che l'app possa controllare «Google Drive», scegli **OK**. È ciò che il banco fa per simulare il servizio non disponibile;
+            >    - se hai negato un permesso per errore, riattivalo in **Impostazioni di Sistema → Privacy e sicurezza → File e cartelle** oppure **→ Automazione**, alla voce dell'app da cui lanci i comandi.
+            > 7. Apri nel browser drive.google.com con l'account personale e lascia la scheda aperta: servirà più avanti, nella prova manuale della rinomina.
+            > 8. Configura la classe con `$B configure sync-gdrive --my-drive "<percorso del punto 4>"`. Deve stampare `CONFIGURATO sync-gdrive`.
+            > 9. Prepara i file non materializzati con `$B dataless prepare --class sync-gdrive`. Il banco crea 24 immagini di circa 1 MB, cioè circa 24 MB caricati sul tuo Drive, e attende il caricamento. Se stampa una riga `AZIONE` che chiede di rimuovere il download:
+            >    - in Finder premi **⌘⇧G** (Cmd+Shift+G), incolla `<percorso del punto 4>/iMAGE-Surfer-Spike02` e premi Invio;
+            >    - fai Ctrl-clic sulla cartella `dataless` e scegli **Rimuovi download**. Se la voce non c'è, apri il sottomenu di Google Drive e togli **Disponibile offline**;
+            >    - torna al Terminale: il banco prosegue da solo quando tutti i 24 file risultano non materializzati.
+         6. **Volume di rete** — il protocollo è **SMB in loopback**. La sezione contiene, **testuale**, il blocco «Attivare Condivisione file» riportato qui sotto, poi:
+            - `$B configure network-smb --share-dir "$(cd Spikes/02-fsevents-identity/.data/smb-share && pwd)" --url "smb://$(whoami)@127.0.0.1/smb-share"`;
+            - `export SPIKE02_SMB_PASSWORD` (facoltativo) e `$B mount-smb`.
+
+            Il blocco da includere. Le etichette dell'interfaccia vanno verificate su macOS durante il passo 2, e corrette se differiscono:
+
+            > **Attivare Condivisione file (passo passo, una sola volta, circa 5 minuti)**
+            >
+            > 1. Nel Terminale, dalla radice del repository, crea la cartella da condividere: `mkdir -p Spikes/02-fsevents-identity/.data/smb-share`. Poi stampa il suo percorso assoluto con `(cd Spikes/02-fsevents-identity/.data/smb-share && pwd)` e tienilo a portata di mano: serve al punto 6.
+            > 2. Apri il menu Apple e scegli **Impostazioni di Sistema…**.
+            > 3. Nella barra laterale scegli **Generali**, poi **Condivisione**.
+            > 4. Attiva l'interruttore **Condivisione file**. Se macOS lo chiede, inserisci la password di amministratore.
+            > 5. Fai clic sul pulsante **ⓘ** a destra di «Condivisione file».
+            > 6. Sotto **Cartelle condivise** fai clic su **+**. La cartella `.data` è nascosta: nella finestra di scelta premi **⌘⇧G** (Cmd+Shift+G), incolla il percorso assoluto del punto 1, premi Invio, poi fai clic su **Aggiungi**. La condivisione prende il nome della cartella, `smb-share`, e non va rinominata.
+            > 7. Con `smb-share` selezionata, controlla sotto **Utenti** che il tuo utente abbia **Lettura e scrittura**. Se non compare, aggiungilo con **+** e scegli «Lettura e scrittura».
+            > 8. Nello stesso pannello fai clic su **Opzioni…**:
+            >    - spunta **Condividi file e cartelle usando SMB**;
+            >    - sotto **Condivisione file Windows** spunta il tuo account e inserisci la sua password. Serve perché il montaggio da `127.0.0.1` si autentica con la password dell'account; macOS la conserva in una forma meno protetta, ed è per questo che la chiusura la disattiva;
+            >    - fai clic su **Fine**, poi di nuovo su **Fine**.
+            > 9. Verifica nel Terminale:
+            >    - `nc -z -G 2 127.0.0.1 445 && echo "SMB in ascolto"` deve stampare `SMB in ascolto`;
+            >    - `smbutil view "//$(whoami)@127.0.0.1"` chiede la password dell'account e deve elencare `smb-share` di tipo `Disk`.
+            >
+            > Se una delle due verifiche fallisce, ricontrolla i punti 4 e 8 prima di andare avanti.
+         7. **Verifica** — `$B check-volumes`, che deve uscire con 0 e mostrare cinque righe `guardia=ok`.
+         8. **Prove automatiche** — `$B run-all`, con la durata attesa.
+         9. **Prove manuali**, in quest'ordine:
+            - `$B remote-change --class sync-gdrive`;
+            - `$B unplug-cycle --class external-apfs`, poi `--class external-exfat`;
+            - per ultime, `$B erase-history --class external-apfs --consenti-cancellazione` ed `external-exfat`.
+         10. **Misura** — `$B combine Spikes/02-fsevents-identity/runs/*.json --out …`.
+         11. **Chiusura**:
+             - `$B teardown --all`;
+             - disattiva Condivisione file, con i passi inversi scritti anch'essi uno per uno: in **Opzioni…** togli la spunta all'account sotto **Condivisione file Windows**; rimuovi `smb-share` da **Cartelle condivise** con **−**; spegni l'interruttore **Condivisione file**;
+             - Google Drive, passo per passo: `teardown` ha spostato `iMAGE-Surfer-Spike02` nel cestino di Drive. Per liberare lo spazio apri drive.google.com → **Cestino**, seleziona `iMAGE-Surfer-Spike02` e scegli **Elimina definitivamente**. Se prima delle prove Google Drive per desktop non era in esecuzione, chiudilo con `osascript -e 'quit app "Google Drive"'`;
+             - chiavetta o disco USB, passo per passo: togli `SPIKE02APFS` e `SPIKE02EXFAT` da **Spotlight → Privacy della ricerca…** con **−**; identifica di nuovo il disco come ai punti 2–4 della preparazione; poi, a scelta, espellilo con `diskutil eject diskN`, oppure riportalo a un solo volume con `diskutil eraseDisk ExFAT CHIAVETTA GPT diskN`. Quest'ultimo comando **cancella tutto**, e lo esegue l'utente.
+
+         La procedura dichiara esplicitamente il servizio di sincronizzazione e il protocollo, e dice che i volumi non sono versionati.
+      2. Esegui `PROCEDURE.md` dall'inizio su questo Mac, come farebbe un altro sviluppatore. Correggi nel documento ogni passo che non funziona com'è scritto, comprese le etichette dell'interfaccia di macOS che risultassero diverse.
+
+         **Prima di chiedere all'utente un'azione di predisposizione, fermati e mostragli le istruzioni.** La regola vale per tre blocchi di `PROCEDURE.md`: «Preparare la chiavetta o il disco USB» (sezione 4), «Preparare Google Drive» (sezione 5) e «Attivare Condivisione file» (sezione 6).
+         - Mostra il blocco nella conversazione **integralmente**, passo per passo. Non riassumerlo e non ridurlo a «prepara la chiavetta», «prepara Google Drive» o «attiva Condivisione file».
+         - Sostituisci i segnaposto con i valori reali quando li conosci: il percorso assoluto di `smb-share`, ottenuto con `pwd`, e il nome utente, ottenuto con `whoami`. Il disco `diskN` e il percorso di Il mio Drive li inserisci solo dopo che l'utente li ha confermati.
+         - Attendi la sua conferma, poi esegui tu le verifiche indicate nel blocco. Se una fallisce, digli quale punto ricontrollare e ripeti le verifiche. Non andare avanti finché non passano.
+         - **Il comando che partiziona o cancella la chiavetta lo esegue l'utente, mai tu.** Puoi eseguire i comandi di sola lettura che servono a identificarla, e mostrargliene il risultato.
+
+         Alla chiusura, mostragli allo stesso modo i passi inversi di tutti e tre i blocchi.
+      3. Tratta così le anomalie:
+         - **`MISURA NON VALIDA`** (oracolo cieco) o una guardia che rifiuta un volume corretto sono **difetti**. Si correggono nel task che possiede il file, con un test che li riproduce, e si riesegue la parte interessata.
+         - **`PREPARAZIONE_MANCANTE`** si risolve ripetendo `dataless prepare`.
+         - Una primitiva `non-disponibile`, una consegna mancata, un trasferimento implicito o una classe limitata sono **misure**: non si ripetono finché «passano», si riportano.
+      4. Con `combine` produci la misura unica, verifica `testOnly == false` e `invalid == []`, e copiala da `runs/` in `measurements/`. È l'unico file versionato; `runs/` resta ignorata.
+      5. Scrivi `RESULT.md` con queste sezioni, in quest'ordine. I titoli e le intestazioni di tabella sono **fissi**, perché TASK-08 li cerca.
+         - **`# Cancello 2 — Primitive di identità ed eventi per classe di volume`**, con un'introduzione di tre righe.
+         - **`## Configurazione`**:
+           - una riga `measurementId: <id>`;
+           - l'host;
+           - una riga `Servizio di sincronizzazione: Google Drive per desktop (File Provider, streaming)`;
+           - una riga `Protocollo di rete: SMB <versione dal JSON> in loopback su 127.0.0.1`;
+           - la tabella `| Classe | Realizzazione | Formato | Locale | Interno | Fisico | Archivio FSEvents | ID persistenti |`, con 5 righe dai `VolumeFacts`. Per gli esterni, «Realizzazione» riporta il supporto letto sul disco fisico (`MediaName`, `SolidState`), e «Fisico» il suo `BusProtocol` e `VirtualOrPhysical`.
+         - **`## Limiti dichiarati`**: l'elenco di § *Limiti dichiarati* del piano, più il costo di `UF_TRACKED` rispetto a FR-047, più la dipendenza del costo di enumerazione delle classi esterne dal supporto usato, disco o chiavetta.
+         - **`## Primitive per classe di volume`** (AC-2). La tabella `| Primitiva | APFS locale | Esterno APFS | Esterno ExFAT | Cartella sincronizzata | Volume di rete |` ha cinque righe: `identificatore di risorsa`, `identificatore di file`, `identificatore di documento`, `identificatore di volume`, `bookmark persistente`.
+           - Una cella si scrive `rin k/n · stesso k/n · tra k/n · smo k/n`, più ` · estr k/n` per gli esterni, dove `k` sono le sopravvivenze e `n` le prove.
+           - Si scrive `n/d` per `non-disponibile` e `n/a` per `non-applicabile`; per Drive `smo` è l'analogo dichiarato.
+           - Sotto la tabella, la legenda.
+         - **`## Smontaggio, rimontaggio e cronologia`** (AC-3). La tabella `| Classe | A smontaggio | A rimontaggio | Flusso dopo il rimontaggio | Identificatore persistito applicabile | Provocazione | Cronologia non disponibile: cosa si osserva |` ha una riga per classe, con i flag del JSON (unione delle ripetizioni, con i conteggi).
+         - **`## Meccanismo di aggiornamento per classe`** (AC-4).
+           - La tabella `| Classe | Consegna dal banco | Consegna da altro processo | Consegna da altro client | Id persistito | Enumerazione 1.000 file p95 | Meccanismo | Supporto |` ha `Supporto` uguale a `completo` oppure `**limitato**`.
+           - Segue `### Classi a supporto limitato`, con una voce per classe e le sue ragioni dal JSON.
+         - **`## File non materializzati`** (AC-5).
+           - La tabella `| Classe | Operazione | Prove | Trasferimento | Oracolo |` ha righe per `sync-gdrive` e `network-smb`, da O0 a O6, più le varianti `materialize-off`.
+           - Segue `### Distinguibilità senza scaricare`, con la tabella `| Classe | Segnale | Disponibile | Valore osservato |`.
+         - **`## Matrice dei casi di FR-054`** (AC-6).
+           - Una riga `Combinazione adottata: <primitive>`.
+           - La tabella `| Caso | Livello PRD | APFS locale | Esterno APFS | Esterno ExFAT | Cartella sincronizzata | Volume di rete | Esito |` ha le 10 righe nel testo esatto del PRD, poi le righe aggiunte.
+           - `Esito` vale `confermata`, `spostata` o `aggiunta`, secondo le regole del piano.
+         - **`## Primitive e classi non supportate`** (AC-7).
+           - La tabella `| Elemento | Classe | Esito | Prova |` ha una riga per ogni coppia primitiva × classe senza alcuna sopravvivenza (`non supportata`) e per ogni classe limitata (`supporto limitato`). La prova cita prova e ripetizioni del JSON.
+           - Sotto la tabella, la frase esplicita che nessuna primitiva non misurata ha sostituito una che ha fallito.
+         - **`## Esito su ADR-011`**:
+           - una riga `ADR-011: **confermato**` oppure `ADR-011: **emendato**`, con **uno e un solo** marcatore;
+           - se emendato, `### Testo di sostituzione`, che nomina la combinazione adottata e il rimando alla matrice per classe;
+           - una frase per ciascuna delle domande del cancello sull'identità.
+         - **`## Esito su ADR-012`**: con la stessa forma; il testo di sostituzione nomina il meccanismo per classe e le classi limitate.
+         - **`## Conseguenze per la costruzione`**: ciò che la Tappa 1 e la Tappa 2 ereditano.
+
+         **Regole di scrittura:**
+         - ogni conteggio e ogni flag viene dal JSON versionato;
+         - nessun «garantito»: vale il vocabolario del PRD;
+         - nessun giudizio senza la prova che lo sostiene.
+      6. Scrivi `SINTESI.md`, con la stessa forma delle sintesi dei cancelli n°1 e n°4: cosa si voleva sapere, come si è provato, che cosa è risultato, che cosa cambia. Rimanda a `RESULT.md` e alle due pagine di decisione create da TASK-09 e TASK-10.
+      7. Aggiorna `README.md` con i rimandi a `PROCEDURE.md`, `RESULT.md`, `SINTESI.md` e `measurements/`.
+
+      ## Verify
+      - Esegui `git ls-files --others --exclude-standard Spikes/02-fsevents-identity/measurements | wc -l`. Attesa: `1`.
+      - Esegui `grep -cE "ADR-011: \*\*(confermato|emendato)\*\*" Spikes/02-fsevents-identity/RESULT.md; grep -cE "ADR-012: \*\*(confermato|emendato)\*\*" Spikes/02-fsevents-identity/RESULT.md`. Attesa: `1` e `1`.
+      - Esegui `for s in Configurazione "Limiti dichiarati" "Primitive per classe di volume" "Smontaggio, rimontaggio e cronologia" "Meccanismo di aggiornamento per classe" "File non materializzati" "Matrice dei casi di FR-054" "Primitive e classi non supportate" "Esito su ADR-011" "Esito su ADR-012" "Conseguenze per la costruzione"; do grep -q "^## $s" Spikes/02-fsevents-identity/RESULT.md || echo "manca $s"; done`. Attesa: nessun output.
+      - Esegui `grep -c -E "Google Drive per desktop|SMB" Spikes/02-fsevents-identity/PROCEDURE.md`. Attesa: almeno 2.
+      - Esegui `for s in "Preparare la chiavetta o il disco USB" "Preparare Google Drive" "Attivare Condivisione file" "diskutil list external physical" "diskutil partitionDisk" "dataless prepare" "Cmd+Shift+G" "smbutil view" "nc -z -G 2 127.0.0.1 445"; do grep -qF "$s" Spikes/02-fsevents-identity/PROCEDURE.md || echo "manca $s"; done`. Attesa: nessun output.
+      - Esegui `grep -cE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}" Spikes/02-fsevents-identity/PROCEDURE.md`. Attesa: `0`, cioè nessun indirizzo email nel documento versionato.
+      - Esegui `git status --porcelain -- docs/PRD.md`. Attesa: nessun output.
+      - Esegui `git ls-files --others --exclude-standard Spikes/02-fsevents-identity | grep -cE "/(\.data|runs)/"`. Attesa: `0`.
+      - Esegui `mount | grep -c -E "02-fsevents-identity/.data|SPIKE02"`. Attesa: `0` dopo `teardown` e l'espulsione del disco USB.
+
+      La verifica completa della corrispondenza fra documento e JSON è TASK-08.
+
+      ## Done
+      - [ ] AC-1 — `PROCEDURE.md` predispone i quattro tipi di volume, è stata eseguita da zero su questo Mac, dichiara Google Drive per desktop e SMB in loopback, e i volumi non sono versionati.
+      - [ ] `PROCEDURE.md` contiene tre blocchi passo passo — chiavetta o disco USB, Google Drive, Condivisione file — con i passi inversi di chiusura. Ciascuno è stato mostrato all'utente integralmente nel momento in cui gli è stato chiesto di eseguirlo, e il comando di partizione l'ha eseguito l'utente.
+      - [ ] AC-2 — § *Primitive per classe di volume* ha cinque righe e cinque colonne, con `k/n` per scenario.
+      - [ ] AC-3 — § *Smontaggio, rimontaggio e cronologia* ha una riga per classe.
+      - [ ] AC-4 — § *Meccanismo di aggiornamento per classe* nomina il meccanismo con la misura, e § *Classi a supporto limitato* le elenca.
+      - [ ] AC-5 — § *File non materializzati* riporta O0–O6 con il controllo positivo, e la distinguibilità.
+      - [ ] AC-6 — ADR-011 e ADR-012 hanno un marcatore ciascuno, con il testo di sostituzione se emendati; la matrice di FR-054 è ripubblicata riga per riga.
+      - [ ] AC-7 — § *Primitive e classi non supportate* elenca ogni elemento che non regge, con la prova.
+      - [ ] Una sola misura versionata, con `testOnly` falso e `invalid` vuoto; `SINTESI.md` presente.
+
+      ## Blockers
+      Prerequisiti fisici e manuali che solo l'utente può soddisfare:
+      - un disco o una chiavetta USB dedicati e cancellabili, preparati dall'utente con il blocco «Preparare la chiavetta o il disco USB» che questo task gli mostra (passo 2);
+      - Condivisione file attivata dall'utente, seguendo le istruzioni passo passo che questo task gli mostra (passo 2);
+      - Google Drive per desktop preparato dall'utente con il blocco «Preparare Google Drive» che questo task gli mostra (passo 2);
+      - la presenza del revisore per le prove manuali.
+
+      Se macOS rifiuta il montaggio SMB da `127.0.0.1` (non provato in baseline), il task si ferma e lo riporta all'utente. **Non** si passa a NFS, a WebDAV o a un NAS senza una sua decisione.
+  - id: TASK-08
+    title: Tracciabilità eseguibile di RESULT.md verso la misura versionata, in entrambe le direzioni, con le simmetrie di AC-7 e il rifiuto di una misura di prova
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-07
+    body: |-
+      ## Objective
+      `ResultTraceabilityTests` fallisce se una sola cella di `RESULT.md` non corrisponde al JSON versionato in `measurements/`, o se un elemento rilevante del JSON non ha la sua riga. Fallisce anche se:
+      - la misura versionata è `testOnly`, ha `invalid` non vuoto, o ha un volume esterno il cui disco fisico è interno o è un'immagine disco;
+      - un esito su ADR-011 o ADR-012 non ha esattamente un marcatore.
+
+      ## Read
+      - `Spikes/04-crash-recovery/Tests/CrashKitTests/ResultTraceabilityTests.swift`: gli helper `section(_:)` e `tableRows(in:header:)`, da **copiare** e adattare, non importare.
+      - `Spikes/02-fsevents-identity/RESULT.md` e il JSON in `measurements/`.
+      - `Sources/ProbeKit/Measurement.swift`, `MatrixRule.swift`, `MechanismRule.swift`, `IdentityCombination.swift`.
+
+      ## Change
+      - File nuovo: `Tests/ProbeKitTests/ResultTraceabilityTests.swift`.
+      - **Non-obiettivi:**
+        - non modificare `RESULT.md` per far passare il test, salvo errori di trascrizione dal JSON;
+        - non rigenerare la misura.
+
+      ## Steps
+      1. Carica l'unico file di `measurements/`; il test fallisce se ce n'è zero o più di uno. Decodificalo come `Measurement` e leggi `RESULT.md`.
+      2. **Validità della misura:**
+         - `testOnly == false` e `invalid.isEmpty`;
+         - `volumes` di `external-apfs` ed `external-exfat` hanno `isInternal == false`, `busProtocol` non nullo e diverso da `Disk Image`, e `virtualOrPhysical != "Virtual"`;
+         - `measurementId` compare in § *Configurazione*.
+      3. **§ Configurazione.** Le 5 righe della tabella coincidono con i `VolumeFacts`: formato, locale, interno, fisico, archivio FSEvents (`assente` se nullo), ID persistenti. La riga del protocollo contiene `SMB` e lo `smbVersion` del JSON; la riga del servizio contiene `Google Drive per desktop`.
+      4. **§ Primitive per classe di volume (AC-2).**
+         - Per ogni primitiva × classe × scenario, il `k/n` della cella è uguale a `survived/trials` delle `IdentityCell` del JSON.
+         - `n/d` compare se e solo se tutte le ripetizioni sono `non-disponibile`; `n/a` se e solo se sono `non-applicabile`.
+         - In direzione inversa, ogni `IdentityCell` del JSON ha il suo frammento nella tabella.
+      5. **§ Smontaggio, rimontaggio e cronologia (AC-3).** Per ogni classe, la riga riporta:
+         - ogni flag presente nelle ripetizioni di E04 (registratore della radice e del genitore);
+         - «Flusso dopo il rimontaggio» coerente con `streamSurvivesRemount`;
+         - «Identificatore persistito applicabile» uguale a `sì` se e solo se in E05 `storeUUIDBefore == storeUUIDAfter` e `replayed == expected` in tutte le ripetizioni;
+         - la provocazione (H1, H2 o H3) con i suoi flag.
+      6. **§ Meccanismo di aggiornamento per classe (AC-4).**
+         - Il meccanismo e il supporto di ogni riga sono uguali a `mechanisms` del JSON **e** al ricalcolo di `MechanismRule.decide` sui dati grezzi: ricalcolare protegge da un `combine` difettoso.
+         - Il p95 dell'enumerazione è uguale, arrotondato come nel documento.
+         - L'elenco di § *Classi a supporto limitato* coincide con le classi `limited`, ragioni comprese.
+      7. **§ File non materializzati (AC-5).**
+         - Una riga per classe × operazione × politica del JSON, con `Trasferimento` uguale a `sì (k/n)` o `no (0/n)`.
+         - O6 ha `sì` su tutte le ripetizioni.
+         - La tabella dei segnali coincide con `datalessSignals`.
+      8. **§ Matrice dei casi di FR-054 (AC-6).**
+         - Le prime 10 righe hanno, nell'ordine, il testo dei casi del PRD (costanti nel test).
+         - Ogni livello per classe è uguale a `matrixLevels` e al ricalcolo di `MatrixRule.level`.
+         - `Esito` vale `confermata` se e solo se tutti i livelli coincidono con il livello del PRD.
+         - Ogni riga `aggiunta` corrisponde a una variante M04 o M08, oppure a una prova con esiti divergenti fra classi.
+         - La riga `Combinazione adottata` è uguale a `adoptedCombination` e a `IdentityCombination.best`.
+      9. **§ Primitive e classi non supportate (AC-7).**
+         - Le righe coincidono con l'insieme calcolato: le coppie primitiva × classe con zero sopravvivenze, più le classi `limited`.
+         - Simmetria: nessuna coppia `n/d` di § *Primitive per classe di volume* ha `k > 0`.
+         - Nessun livello `supportato` della matrice poggia su una primitiva `non-disponibile` per quella classe.
+      10. **§ Esito su ADR-011 e § Esito su ADR-012.** Ciascuna sezione contiene uno e un solo marcatore fra `**confermato**` ed `**emendato**`. Se emendato, ha `### Testo di sostituzione` non vuoto; quello di ADR-011 nomina ogni primitiva di `adoptedCombination`.
+      11. **Caso di controllo.** Altera in memoria una cella `k/n` di § *Primitive* e un `Meccanismo` di § *Meccanismo*, e verifica che i rispettivi confronti falliscano. Un oracolo che non può fallire non dimostra niente.
+
+      ## Verify
+      - Esegui, con timeout 600 s, `swift test --package-path Spikes/02-fsevents-identity --filter ResultTraceabilityTests`. Attesa: tutti verdi.
+      - Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-2 — ogni cella `k/n` è ricondotta al JSON, e viceversa.
+      - [ ] AC-3 — ogni riga di § *Smontaggio, rimontaggio e cronologia* è ricondotta a E04, E05 ed E06.
+      - [ ] AC-4 — il meccanismo e lo stato «limitato» sono ricalcolati dai dati grezzi e coincidono con documento e JSON.
+      - [ ] AC-5 — i trasferimenti, il controllo positivo O6 e i segnali coincidono con il JSON.
+      - [ ] AC-6 — la matrice di FR-054, la combinazione adottata e i due marcatori ADR sono verificati.
+      - [ ] AC-7 — l'elenco dei non supportati è completo, con le due simmetrie.
+      - [ ] La misura versionata è fisica, non di prova e valida; il caso di controllo dimostra che il confronto può fallire.
+
+      ## Blockers
+      None.
+  - id: TASK-09
+    title: Wiki - crea la pagina di decisione decisions/file-identity-primitives con l'esito misurato su ADR-011 e la matrice di FR-054 per classe
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-08
+    body: |-
+      ## Objective
+      La Wiki contiene `decisions/file-identity-primitives`, una pagina `type: decision` che registra come conoscenza durevole quattro esiti del cancello:
+      - la combinazione di primitive di identità adottata;
+      - il loro comportamento per classe di volume;
+      - il costo di `UF_TRACKED`;
+      - la matrice di FR-054 per classe.
+
+      Ogni affermazione ha il valore misurato.
+
+      ## Read
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md`: il contratto delle pagine `type: decision`, cioè frontmatter, `decision_status`, i cinque marcatori di sezione ed evidenza di repository obbligatoria in `sources`.
+      - `docs/wiki/decisions/recoverable-file-batches.md`: modello di forma, tono, attribuzione alla configurazione e dichiarazione dei limiti.
+      - `Spikes/02-fsevents-identity/RESULT.md`: § *Configurazione*, § *Limiti dichiarati*, § *Primitive per classe di volume*, § *Matrice dei casi di FR-054*, § *Primitive e classi non supportate*, § *Esito su ADR-011*.
+      - `docs/wiki/index.md`, solo per vedere il raggruppamento. **Non va modificato a mano.**
+
+      ## Change
+      - File nuovo: `docs/wiki/decisions/file-identity-primitives.md`.
+      - `docs/wiki/index.md`, **solo** tramite `archetipo wiki catalog`.
+      - **Non-obiettivi:**
+        - nessun `wiki reset`, perché la pagina non esiste;
+        - non toccare altre pagine;
+        - non modificare `docs/PRD.md`.
+
+      ## Steps
+      1. Crea la pagina con questo frontmatter:
+         - `type: decision`;
+         - `title: Identità dei file dalle primitive di sistema, misurata per classe di volume`;
+         - `description:` una riga con l'esito su ADR-011, confermato o emendato, la combinazione adottata e le classi su cui non regge;
+         - `decision_status: accepted`;
+         - `status: generated`;
+         - `sources`:
+
+           | Percorso | `role` |
+           |---|---|
+           | `Spikes/02-fsevents-identity/RESULT.md` | `verification` |
+           | il file di `Spikes/02-fsevents-identity/measurements/` | `verification` |
+           | `Spikes/02-fsevents-identity/Sources/ProbeKit/IdentityTrials.swift` | `implementation` |
+           | `Spikes/02-fsevents-identity/Sources/ProbeKit/IdentityCombination.swift` | `implementation` |
+           | `Spikes/02-fsevents-identity/Sources/ProbeKit/MatrixRule.swift` | `implementation` |
+
+           `docs/PRD.md` non va citato come implementazione.
+      2. Dopo il titolo, scrivi un paragrafo d'attribuzione: la fonte è `RESULT.md`, e gli esiti valgono per la configurazione dichiarata (host, disco USB fisico APFS ed ExFAT, Google Drive per desktop, SMB in loopback).
+      3. Scrivi il corpo sotto i cinque marcatori, nell'ordine del contratto, ciascuno con contenuto sostanziale.
+         - **`<!-- archetipo:wiki section=context -->`**:
+           - ADR-011 provvisorio fino al cancello (ADR-015);
+           - la critica a `volume + inode`;
+           - la promessa sostituita dalla matrice;
+           - identità e validità distinte (FR-091).
+
+           Se ADR-011 è **emendato**, la sezione dice che questa pagina sostituisce la formulazione di `docs/PRD.md`, riga 534, e che il PRD non è stato modificato.
+         - **`<!-- archetipo:wiki section=decision -->`**:
+           - la combinazione adottata;
+           - la tabella primitiva × classe con i `k/n` di `RESULT.md`;
+           - la matrice di FR-054 per classe, con le righe spostate e aggiunte;
+           - il costo di `UF_TRACKED` rispetto a FR-047, se l'identificatore di documento è nella combinazione.
+         - **`<!-- archetipo:wiki section=alternatives -->`**: le alternative (a)–(d) di § *Decisioni architetturali* del piano, ciascuna con la prova misurata che la sostiene o la scarta.
+         - **`<!-- archetipo:wiki section=consequences -->`**: le implicazioni per il catalogo (Tappa 1) e per la matrice in interfaccia (Tappa 2). Include i limiti di attribuzione:
+           - un solo Mac;
+           - un solo servizio di sincronizzazione e un solo protocollo;
+           - Drive non si smonta;
+           - nessuna modifica di un volume da un altro computer.
+         - **`<!-- archetipo:wiki section=verification -->`**:
+           - `RESULT.md` e il file di `measurements/`;
+           - i comandi `fsbench identity` e `fsbench matrix`;
+           - le suite `IdentityTrialsTests`, `MatrixRuleTests` e `ResultTraceabilityTests`.
+      4. Aggiungi `## Concetti collegati`:
+         - [Mappa dei contesti](/architecture/context-map.md);
+         - [PRD di iMAGE Surfer](/references/prd.md).
+
+         Il collegamento a `decisions/volume-class-observation` lo aggiunge TASK-10, quando la pagina esiste: un collegamento verso una pagina mancante non va scritto.
+      5. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`. Non scrivere né riformattare `index.md` o `log.md` a mano.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`. Attesa: `ok: true`, 8 pagine, nessun rilievo `error`.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated decisions/file-identity-primitives`. Attesa: stato 0.
+      - Esegui `grep -c "archetipo:wiki section=" docs/wiki/decisions/file-identity-primitives.md`. Attesa: `5`.
+      - Esegui `grep -q "decision_status: accepted" docs/wiki/decisions/file-identity-primitives.md && echo ok-status`. Attesa: `ok-status`.
+
+      ## Done
+      - [ ] La pagina esiste con `type: decision`, `decision_status: accepted`, `status: generated` e cinque marcatori con contenuto sostanziale.
+      - [ ] Il cambiamento di conoscenza è registrato: ADR-011 passa da ipotesi provvisoria a decisione chiusa, con la combinazione adottata e la matrice di FR-054 per classe, prese da `RESULT.md`.
+      - [ ] `sources` cita evidenza di repository reale, e `consequences` dichiara i limiti di attribuzione.
+      - [ ] `index.md` è aggiornato dalla CLI, e `validate` restituisce `ok: true`.
+
+      ## Blockers
+      None.
+  - id: TASK-10
+    title: Wiki - crea la pagina di decisione decisions/volume-class-observation con l'esito misurato su ADR-012 e il meccanismo per classe di volume
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-09
+    body: |-
+      ## Objective
+      La Wiki contiene `decisions/volume-class-observation`, una pagina `type: decision` che registra come conoscenza durevole cinque esiti del cancello:
+      - il meccanismo di aggiornamento adottato per ciascuna classe di volume;
+      - le classi a supporto limitato;
+      - che cosa riceve l'osservatore a smontaggio, a rimontaggio e con la cronologia non disponibile;
+      - l'applicabilità dell'identificatore d'evento persistito;
+      - il comportamento dei file non materializzati.
+
+      Ogni esito ha il valore misurato.
+
+      ## Read
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md`: il contratto delle pagine `type: decision`.
+      - `docs/wiki/decisions/recoverable-file-batches.md`: modello di forma.
+      - `Spikes/02-fsevents-identity/RESULT.md`: § *Configurazione*, § *Limiti dichiarati*, § *Smontaggio, rimontaggio e cronologia*, § *Meccanismo di aggiornamento per classe*, § *File non materializzati*, § *Esito su ADR-012*.
+
+      ## Change
+      - File nuovo: `docs/wiki/decisions/volume-class-observation.md`.
+      - `docs/wiki/decisions/file-identity-primitives.md`: **solo** una voce in `## Concetti collegati`. La pagina è nuova e `generated`, quindi non serve `wiki reset`.
+      - `docs/wiki/index.md`, **solo** tramite `archetipo wiki catalog`.
+      - **Non-obiettivi:**
+        - nessun `wiki reset`;
+        - non toccare altre pagine;
+        - non modificare `docs/PRD.md`;
+        - non presentare le soglie di 600 ms e 30 s come decisione di prodotto, se `RESULT.md` non le adotta in ADR-012.
+
+      ## Steps
+      1. Crea la pagina con questo frontmatter:
+         - `type: decision`;
+         - `title: Osservazione della cartella per classe di volume`;
+         - `description:` una riga con l'esito su ADR-012, il meccanismo per classe in forma breve e le classi limitate;
+         - `decision_status: accepted`;
+         - `status: generated`;
+         - `sources`:
+
+           | Percorso | `role` |
+           |---|---|
+           | `Spikes/02-fsevents-identity/RESULT.md` | `verification` |
+           | il file di `measurements/` | `verification` |
+           | `Spikes/02-fsevents-identity/Sources/ProbeKit/EventTrials.swift` | `implementation` |
+           | `Spikes/02-fsevents-identity/Sources/ProbeKit/MechanismRule.swift` | `implementation` |
+           | `Spikes/02-fsevents-identity/Sources/ProbeKit/DatalessTrials.swift` | `implementation` |
+      2. Scrivi il paragrafo d'attribuzione, come in TASK-09.
+      3. Scrivi il corpo sotto i cinque marcatori.
+         - **`<!-- archetipo:wiki section=context -->`**:
+           - eventi come suggerimento e riconciliazione come verità (ADR-012);
+           - avvio garantito, completamento no;
+           - FR-016 e FR-017;
+           - il mandato del cancello di poter concludere «limitato».
+
+           Se ADR-012 è emendato, la sezione dice che la pagina sostituisce `docs/PRD.md`, riga 535, e che il PRD non è stato modificato.
+         - **`<!-- archetipo:wiki section=decision -->`**:
+           - la tabella classe → meccanismo → supporto, con le misure che la giustificano: consegne, id persistito, p95 dell'enumerazione;
+           - i flag osservati a smontaggio e a rimontaggio;
+           - le condizioni che impongono la riconciliazione completa;
+           - le operazioni di sola visualizzazione che trasferiscono o non trasferiscono, e i segnali di distinguibilità;
+           - l'effetto di `UF_TRACKED` sugli eventi (E07).
+         - **`<!-- archetipo:wiki section=alternatives -->`**: le alternative (a)–(c) del piano, con la misura che le scarta o le conferma.
+         - **`<!-- archetipo:wiki section=consequences -->`**:
+           - per FR-011 (stati di freschezza), FR-013, FR-014 e FR-017 (dichiarazione sulla cartella aperta);
+           - per il test di lunga durata sugli eventi, che resta da costruire.
+
+           Include i limiti: nessuna raffica di eventi provata; cronologia eliminata con `root` non provata; un solo Mac; loopback.
+         - **`<!-- archetipo:wiki section=verification -->`**:
+           - `RESULT.md` e il file di `measurements/`;
+           - i comandi `fsbench events`, `unplug-cycle`, `erase-history`, `dataless run`;
+           - le suite `EventRecorderTests`, `MechanismRuleTests` e `ResultTraceabilityTests`.
+      4. Aggiungi `## Concetti collegati` con:
+         - [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md);
+         - [Mappa dei contesti](/architecture/context-map.md);
+         - [PRD di iMAGE Surfer](/references/prd.md).
+      5. In `docs/wiki/decisions/file-identity-primitives.md`, aggiungi a `## Concetti collegati` la voce [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md).
+      6. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`. Attesa: `ok: true`, 9 pagine, nessun rilievo `error`.
+      - Esegui `grep -c "volume-class-observation" docs/wiki/decisions/file-identity-primitives.md`. Attesa: almeno 1.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated decisions/volume-class-observation,decisions/file-identity-primitives`. Attesa: stato 0.
+      - Esegui `grep -c "archetipo:wiki section=" docs/wiki/decisions/volume-class-observation.md`. Attesa: `5`.
+
+      ## Done
+      - [ ] La pagina esiste con `type: decision`, `decision_status: accepted`, `status: generated` e cinque marcatori con contenuto sostanziale.
+      - [ ] Il cambiamento di conoscenza è registrato: ADR-012 passa da ipotesi provvisoria a decisione chiusa, con il meccanismo per classe, le classi limitate, i flag osservati e il comportamento dei file non materializzati, presi da `RESULT.md`.
+      - [ ] `sources` cita evidenza di repository reale, e `consequences` dichiara i limiti.
+      - [ ] `index.md` è aggiornato dalla CLI, e `validate` restituisce `ok: true`.
+
+      ## Blockers
+      None.
+  - id: TASK-11
+    title: Wiki - aggiorna overview con il terzo banco dei cancelli, osservazione e identità misurate, e ADR-011 e ADR-012 chiusi dal cancello n°2
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `overview` smette di affermare tre cose:
+      - che i pacchetti Swift di verifica sono due;
+      - che osservazione del filesystem e identità dei file sono «assenti» dal repository;
+      - che i cancelli n°2 e n°3 restano aperti con ADR-011, 012 e 013.
+
+      Al loro posto riporta il banco del cancello n°2 come materiale di verifica usa-e-getta, e gli esiti su ADR-011 e ADR-012 con i rimandi alle due pagine di decisione.
+
+      ## Read
+      - `docs/wiki/overview.md`, in particolare:
+        - § *Stack*: «Nel repository esistono però **due pacchetti Swift di verifica**», l'elenco dei pacchetti e le righe *Osservazione filesystem*, *Identità dei file* e *Test* della tabella;
+        - § *Ambito della mappa ed esclusioni*: «Restano aperti i cancelli n°2 e n°3, e con loro gli ADR-011, 012 e 013»;
+        - il frontmatter `sources`.
+      - `Spikes/02-fsevents-identity/README.md`, `RESULT.md` § *Esito su ADR-011* e § *Esito su ADR-012*.
+      - `docs/wiki/decisions/file-identity-primitives.md` e `docs/wiki/decisions/volume-class-observation.md`.
+
+      ## Change
+      - `docs/wiki/overview.md`: solo le frasi e le righe elencate qui sotto, più il frontmatter `sources` e, se non è più esatto, `description`.
+      - **Non-obiettivi:**
+        - non riscrivere *Scopo* e *Attori*;
+        - non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset overview`.
+      2. In `sources`, aggiungi `- path: Spikes/02-fsevents-identity` con `role: implementation`. Lascia le altre voci.
+      3. In § *Stack*:
+         - dì che i pacchetti Swift di verifica sono **tre**, e aggiungi `Spikes/02-fsevents-identity/`, il banco del cancello n°2: libreria `ProbeKit`, eseguibile `fsbench`, suite `ProbeKitTests`. È usa-e-getta e senza dipendenze dagli altri due;
+         - riga *Osservazione filesystem*, colonna «Stato nel repository»: File System Events usato dal banco come **strumento di misura**, con il rimando alla pagina di decisione sull'osservazione; nessun osservatore di prodotto;
+         - riga *Identità dei file*: le chiavi di risorsa e i bookmark provati dal banco, con la combinazione adottata presa da `RESULT.md`; nessun catalogo di prodotto;
+         - riga *Test*: la lunga durata sugli eventi resta **assente**, perché il banco non prova raffiche.
+      4. In § *Ambito della mappa ed esclusioni*:
+         - aggiungi l'esito del cancello n°2: ADR-011 e ADR-012, ciascuno **confermato** oppure **emendato** come in `RESULT.md`, con i collegamenti [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md);
+         - correggi la frase sui cancelli aperti: resta aperto il solo cancello n°3, e con lui ADR-013;
+         - aggiorna la **Nota sull'ancoraggio delle evidenze**, che elenca le directory sorgente reali, aggiungendo `Spikes/02-fsevents-identity`.
+      5. In `## Concetti collegati`, aggiungi le due pagine di decisione.
+      6. Se il `description` non è più esatto, aggiornalo ed esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated overview`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -c "02-fsevents-identity" docs/wiki/overview.md`. Attesa: almeno 2.
+      - Esegui `grep -n "Restano aperti i cancelli n°2 e n°3" docs/wiki/overview.md`. Attesa: nessun output.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato in `overview`:
+        - i banchi di verifica sono tre, e il codice di prodotto continua a non esserci;
+        - osservazione e identità sono state misurate dal banco, non implementate nel prodotto;
+        - ADR-011 e ADR-012 sono chiusi dal cancello n°2, e resta aperto il solo n°3.
+      - [ ] Evidenza: `sources` cita `Spikes/02-fsevents-identity`, e il corpo rimanda alle due pagine di decisione.
+      - [ ] `archetipo wiki status` riporta `overview` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-12
+    title: Wiki - aggiorna engineering/code-map con il pacchetto Spikes/02-fsevents-identity fuori dalla mappa dei domini
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `engineering/code-map` smette di affermare che il codice del repository sta in **due** banchi di verifica. Registra il terzo, `Spikes/02-fsevents-identity/`, fuori dalla mappa dei domini, nel confine `Spikes` già `excluded`, con il rimando alla conoscenza durevole che ne deriva.
+
+      ## Read
+      - `docs/wiki/engineering/code-map.md`:
+        - il frontmatter: `description`, `sources`, la nota della voce `coverage` `Spikes`;
+        - il paragrafo «La tabella è vuota perché …»;
+        - la frase sulla struttura di ogni banco («una libreria (`BenchKit` o `CrashKit`)»);
+        - la sezione sul codice condiviso («Nessuno nemmeno fra i due banchi»);
+        - l'elenco dei pacchetti;
+        - § *coverage*.
+      - `Spikes/02-fsevents-identity/README.md` e `Package.swift`.
+      - `archetipo wiki --project-root /Users/gia/iMAGE_Surfer inspect`: il numero aggiornato di file del confine `Spikes` e il campione rappresentativo.
+
+      ## Change
+      - `docs/wiki/engineering/code-map.md`: solo il frontmatter (`description`, `sources`, `note` della voce `coverage`) e le frasi elencate.
+      - **Non-obiettivi:**
+        - la voce `coverage` resta `kind: boundary`, `path: Spikes`, `status: excluded`;
+        - nessuna voce di capacità e nessun dominio;
+        - nessuna modifica manuale al blocco `review`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset engineering/code-map`.
+      2. In `sources`, aggiungi `- path: Spikes/02-fsevents-identity` con `role: implementation`.
+      3. In `description`, sostituisci «nei due banchi di verifica usa-e-getta dei cancelli n°1 e n°4» con «nei tre banchi di verifica usa-e-getta dei cancelli n°1, n°2 e n°4».
+      4. Nella `note` della voce `coverage`, elenca i tre pacchetti e aggiungi le due nuove pagine di decisione alla frase sulla conoscenza durevole.
+      5. Nel corpo:
+         - il paragrafo sui pacchetti dice tre pacchetti, con `Spikes/02-fsevents-identity/` come banco di misura delle primitive di identità e degli eventi del cancello n°2;
+         - la struttura dei banchi cita anche `ProbeKit`;
+         - il codice condiviso dice che nessuno dei tre dipende dagli altri, e che le parti riprese, cioè il blocco del manifest, `HostFingerprint` e gli helper dei test, sono copiate;
+         - aggiungi una voce di elenco per `Spikes/02-fsevents-identity/`, nella forma di quelle esistenti:
+           - libreria `ProbeKit`, eseguibile `fsbench`, suite `ProbeKitTests`;
+           - fixture e misura versionate;
+           - `.data/` e `runs/` non versionati;
+           - **fuori dalla mappa dei domini**;
+           - i rimandi alle due pagine di decisione.
+      6. In § *coverage*, aggiorna il numero di file del confine `Spikes` e la descrizione del campione con l'uscita reale di `wiki inspect`, e cita i tre banchi e le quattro pagine di decisione.
+      7. Se il `description` è cambiato, esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated engineering/code-map`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true`, nessun rilievo `error`; la copertura del confine `Spikes` è valida.
+      - Esegui `grep -c "02-fsevents-identity" docs/wiki/engineering/code-map.md`. Attesa: almeno 3, cioè `sources`, `coverage` e corpo.
+      - Esegui `grep -n "due banchi" docs/wiki/engineering/code-map.md`. Attesa: nessun output.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato: i banchi di verifica sono tre, tutti fuori dalla mappa dei domini, nessuno dipende dagli altri, e la conoscenza durevole del cancello n°2 sta nelle due nuove pagine di decisione.
+      - [ ] Evidenza: `sources` e la nota di `coverage` citano `Spikes/02-fsevents-identity`, e i numeri di § *coverage* vengono da `wiki inspect`.
+      - [ ] `archetipo wiki status` riporta `engineering/code-map` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-13
+    title: Wiki - aggiorna operations/development con toolchain, prerequisiti, test ed esito del cancello n°2, e i vincoli sulle raffiche ancora non misurati
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `operations/development` riporta lo stato operativo dopo il cancello n°2:
+      - la toolchain del terzo banco e i suoi prerequisiti: disco USB, Condivisione file, Google Drive;
+      - la terza suite di test;
+      - la riga 2 della tabella dei cancelli chiusa con l'esito;
+      - che cosa del cancello 2 è versionato.
+
+      Corregge inoltre l'affermazione secondo cui la latenza sotto raffica dipende dal cancello n°2: il cancello non l'ha provata.
+
+      ## Read
+      - `docs/wiki/operations/development.md`, in particolare:
+        - § *Stato attuale*: i blocchi dei comandi di Spike 01 e Spike 04, la tabella dei cancelli, il paragrafo «Il materiale dei cancelli 1 e 2 non è versionabile»;
+        - § *Test previsti*: «Le suite reali del repository sono due», e la voce sui test di lunga durata;
+        - § *Esecuzione e vincoli operativi*: «Vincoli ancora dichiarati, non misurati … Restano subordinati ai cancelli n°2 e n°3»;
+        - il frontmatter `sources` e `description`.
+      - `Spikes/02-fsevents-identity/PROCEDURE.md` e `RESULT.md`.
+
+      ## Change
+      - `docs/wiki/operations/development.md`: solo le parti elencate, più `sources` e, se serve, `description`.
+      - **Non-obiettivi:**
+        - non toccare § *Build previsto* e § *Distribuzione prevista*, salvo la menzione del terzo pacchetto dove si elencano i pacchetti SwiftPM;
+        - nessuna modifica manuale al blocco `review`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset operations/development`.
+      2. In `sources`, aggiungi `- path: Spikes/02-fsevents-identity` con `role: implementation`.
+      3. In § *Stato attuale*, aggiungi il banco del cancello n°2 con:
+         - i comandi dalla radice del repository: `swift build --package-path Spikes/02-fsevents-identity`, `swift test --package-path Spikes/02-fsevents-identity`, e il binario `Spikes/02-fsevents-identity/.build/debug/fsbench` con `check-volumes`, `run-all`, `combine`;
+         - i prerequisiti: disco USB dedicato partizionato APFS più ExFAT, Condivisione file per SMB in loopback, Google Drive per desktop con l'account personale. Sono predisposti da `PROCEDURE.md`, e servono i permessi macOS per `fsbench`;
+         - la durata della misura completa, presa da `RESULT.md` § *Configurazione*.
+      4. Nella tabella dei cancelli, segna la riga 2 come **concluso**: esito in `Spikes/02-fsevents-identity/RESULT.md`, ADR-011 e ADR-012 confermati o emendati, le classi a supporto limitato nominate, e i collegamenti alle due pagine di decisione.
+      5. Nel paragrafo sul materiale versionabile, dì che per il cancello 2 sono versionate la procedura di configurazione, le fixture minime e la misura in `measurements/`; non sono versionati i volumi, `.data/` (configurazione con il percorso di Drive, montaggio SMB) e `runs/`.
+      6. In § *Test previsti*, dì che le suite reali sono **tre**, e aggiungi `ProbeKitTests`: strumento sul volume interno e su immagini disco di prova, binario reale, tracciabilità di `RESULT.md`.
+      7. In § *Esecuzione e vincoli operativi*, nella voce «Vincoli ancora dichiarati, non misurati», correggi così:
+         - la latenza della riconciliazione sotto raffica di eventi **resta non misurata anche dopo il cancello n°2**, che non ha provato raffiche né perdite di eventi sotto carico;
+         - dipende dalla costruzione e dal test di lunga durata;
+         - l'aggiornamento del pannello metadati resta subordinato al cancello n°3.
+      8. Se il `description` non è più esatto, aggiornalo ed esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated operations/development`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -c "02-fsevents-identity" docs/wiki/operations/development.md`. Attesa: almeno 3.
+      - Esegui `grep -n "Le suite reali del repository sono due" docs/wiki/operations/development.md`. Attesa: nessun output.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato:
+        - toolchain e prerequisiti del terzo banco;
+        - la riga 2 dei cancelli chiusa con l'esito;
+        - che cosa del cancello 2 è versionato e che cosa no;
+        - tre suite reali;
+        - la latenza sotto raffica dichiarata come non misurata dal cancello n°2.
+      - [ ] Evidenza: `sources` cita `Spikes/02-fsevents-identity`, e i comandi coincidono con `PROCEDURE.md`.
+      - [ ] `archetipo wiki status` riporta `operations/development` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-14
+    title: Wiki - aggiorna architecture/context-map con l'area Catalogo cartella misurata e ADR-011 e ADR-012 fuori dagli ADR provvisori
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `architecture/context-map` registra che l'area prevista *Catalogo cartella* ha ora una politica misurata, pur senza codice di prodotto. Registra anche che ADR-011 e ADR-012 sono chiusi dal cancello n°2, e che fra gli ADR provvisori resta il solo ADR-013. Gli assunti del PRD su identità e classi di volume sono ora risolti dalla misura.
+
+      ## Read
+      - `docs/wiki/architecture/context-map.md`:
+        - il `description` («tre ADR restano provvisori»);
+        - la riga *Catalogo cartella* della tabella, con evidenza «nessuna»;
+        - la riga *Accesso al filesystem*, per i bookmark delle cartelle;
+        - § *Incertezze*: la voce «Tre ADR restano provvisori…» e l'ultima voce sugli assunti da validare.
+      - `Spikes/02-fsevents-identity/RESULT.md` § *Esito su ADR-011*, § *Esito su ADR-012* e § *Meccanismo di aggiornamento per classe*.
+      - Le due nuove pagine di decisione.
+
+      ## Change
+      - `docs/wiki/architecture/context-map.md`: solo il `description`, la riga *Catalogo cartella*, le due voci di § *Incertezze* e `## Concetti collegati`.
+      - **Non-obiettivi:**
+        - nessuna area diventa un contesto o un dominio, perché il codice di prodotto non c'è;
+        - nessun nome di relazione DDD;
+        - `sources` resta `.` più il PRD, come oggi;
+        - nessuna modifica manuale al blocco `review`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset architecture/context-map`.
+      2. Nel `description`, sostituisci «ADR-009 e ADR-007 sono chiusi dai cancelli n°1 e n°4 e tre ADR restano provvisori» con la forma corretta: ADR-009, ADR-007, ADR-011 e ADR-012 chiusi dai cancelli n°1, n°4 e n°2; resta provvisorio il solo ADR-013.
+      3. Nella riga *Catalogo cartella*, colonna «Evidenza attuale», scrivi: nessun codice di prodotto, ma una **combinazione di primitive e un meccanismo per classe misurati e chiusi** dal cancello n°2. Seguono i collegamenti [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md), e le classi a supporto limitato prese da `RESULT.md`.
+      4. In § *Incertezze*:
+         - riscrivi la voce degli ADR provvisori: resta provvisorio il **solo** ADR-013, subordinato al cancello n°3. Aggiungi una frase sull'esito del cancello n°2, con i suoi limiti: un solo Mac, loopback, nessuna raffica;
+         - nell'ultima voce, togli dagli assunti da validare la combinazione di primitive di identità e il comportamento su volumi di rete e cartelle sincronizzate, e dichiara che sono risolti dal cancello n°2, con il rimando. Lascia gli altri assunti invariati.
+      5. In `## Concetti collegati`, aggiungi le due pagine di decisione.
+      6. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`, perché il `description` è cambiato.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated architecture/context-map`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -n "tre ADR restano provvisori" docs/wiki/architecture/context-map.md`. Attesa: nessun output.
+      - Esegui `grep -c -E "file-identity-primitives|volume-class-observation" docs/wiki/architecture/context-map.md`. Attesa: almeno 2.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato:
+        - l'area *Catalogo cartella* ha una politica misurata e chiusa, senza codice di prodotto;
+        - ADR-011 e ADR-012 sono chiusi;
+        - resta provvisorio il solo ADR-013;
+        - gli assunti su identità e classi di volume sono risolti.
+      - [ ] Evidenza: i rimandi alle due pagine di decisione e a `RESULT.md`.
+      - [ ] `archetipo wiki status` riporta `architecture/context-map` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-15
+    title: Cancello finale - suite completa, stile, ambito, dimostrazione sul binario, Wiki e verifica che ogni task sia DONE prima della revisione
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-01
+      - TASK-02
+      - TASK-03
+      - TASK-04
+      - TASK-05
+      - TASK-06
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+      - TASK-11
+      - TASK-12
+      - TASK-13
+      - TASK-14
+    body: |-
+      ## Objective
+      Una sola esecuzione di controlli dimostra che:
+      - i sette criteri di accettazione hanno evidenza verde;
+      - il pacchetto non ha diagnostiche;
+      - Spike 01, Spike 04 e il PRD sono intatti;
+      - il percorso di `Dimostra` funziona sul binario;
+      - le sei pagine Wiki richieste sono `generated` e la Wiki è valida.
+
+      Solo dopo questi controlli, e dopo aver verificato che ogni task sia `DONE`, la spec può andare in revisione.
+
+      ## Read
+      - Questo piano: § *Baseline* e § *Mappa delle evidenze di accettazione*.
+      - `Spikes/02-fsevents-identity/PROCEDURE.md` e `RESULT.md`.
+
+      ## Change
+      - Nessun file. Se un controllo fallisce, il task resta `TODO` e il difetto si corregge nel task che possiede il file, rieseguendone la verifica.
+      - **Non-obiettivi:**
+        - nessuna rigenerazione della misura;
+        - nessuna invocazione di `xcodebuild` o `swiftlint`, assenti per baseline.
+
+      ## Steps
+      1. Esegui, nell'ordine, tutti i comandi di § *Verify*, da `/Users/gia/iMAGE_Surfer`.
+      2. Se tutti danno l'atteso, marca **questo** task `DONE` con `archetipo task done US-002 TASK-15`, eseguito da `/Users/gia/iMAGE_Surfer`.
+      3. Ricarica la spec con `archetipo spec show US-002`.
+      4. Verifica che **nessun** task abbia `status: TODO`.
+      5. Solo a quel punto chiedi la revisione con `archetipo spec review US-002`.
+
+      ## Verify
+      - **Build.** Esegui `swift build --package-path Spikes/02-fsevents-identity`. Attesa: `Build complete!`, senza errori né avvisi del compilatore. Gli avvisi del linker `search path ... not found` sono preesistenti e innocui.
+      - **Suite completa.** Esegui, con un timeout di almeno 900 s, `swift test --package-path Spikes/02-fsevents-identity`. Attesa: tutte le suite verdi, cioè:
+        - `FixtureTests`, `MeasurementTests`;
+        - `VolumeGuardTests`, `VolumeInspectorTests`, `MountControlTests`;
+        - `IdentityVerdictTests`, `IdentityTrialsTests`;
+        - `EventFlagsTests`, `EventRecorderTests`;
+        - `TrafficCounterTests`, `DatalessProbeTests`;
+        - `MatrixRuleTests`, `IdentityCombinationTests`, `MechanismRuleTests`, `CombineTests`;
+        - `FsbenchIntegrationTests`, `ResultTraceabilityTests`.
+      - **Stile.** Esegui `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests`. Attesa: stato 0.
+      - **Fixture.** Esegui `Spikes/02-fsevents-identity/.build/debug/fsbench verify-fixtures; echo "stato $?"`. Attesa: `stato 0`.
+      - **Dimostrazione sul binario (AC-1, AC-2), sulla classe sempre disponibile.** Esegui:
+
+        ```sh
+        D=$(mktemp -d); R=$(mktemp -d); B=Spikes/02-fsevents-identity/.build/debug/fsbench
+        FSBENCH_DATA_DIR=$D FSBENCH_RUNS_DIR=$R $B configure apfs-local
+        FSBENCH_DATA_DIR=$D FSBENCH_RUNS_DIR=$R $B check-volumes
+        FSBENCH_DATA_DIR=$D FSBENCH_RUNS_DIR=$R $B identity --class apfs-local --repetitions 1
+        ```
+
+        Attesa:
+        - `VOLUME apfs-local presente … guardia=ok`;
+        - righe `PROVA apfs-local A1-rename #1 … fileId=sopravvive`;
+        - `A4-unmount-remount … non-applicabile`.
+
+        Le classi con disco USB, SMB e Drive sono state dimostrate in TASK-07; la loro evidenza è la misura versionata, verificata da `ResultTraceabilityTests`.
+      - **Nessun volume rimasto montato.** Esegui `mount | grep -c -E "02-fsevents-identity/.data|SPIKE02"`. Attesa: `0`.
+      - **Dati esclusi (AC-1).** Esegui `git check-ignore -q Spikes/02-fsevents-identity/.data && git check-ignore -q Spikes/02-fsevents-identity/runs && echo "dati esclusi"`. Attesa: `dati esclusi`.
+      - **File versionabili (AC-1).** Esegui `git ls-files --cached --others --exclude-standard Spikes/02-fsevents-identity | grep -cE "^Spikes/02-fsevents-identity/(fixtures/|measurements/|RESULT.md|PROCEDURE.md|README.md|SINTESI.md|Package.swift)"`. Attesa: almeno 9: 3 fixture, 1 misura e 5 documenti o manifest. Il comando `git ls-files --others --exclude-standard Spikes/02-fsevents-identity | grep -cE "/(\.data|runs)/"` deve dare `0`.
+      - **Altri banchi intatti.** Esegui `git diff --name-only fe288df -- Spikes/01-scale-memory Spikes/04-crash-recovery; git status --porcelain -- Spikes/01-scale-memory Spikes/04-crash-recovery`. Attesa: nessun output.
+      - **PRD intatto.** Esegui `git diff --name-only fe288df -- docs/PRD.md; git status --porcelain -- docs/PRD.md`. Attesa: nessun output.
+      - **Ambito della Wiki.** Esegui `git diff --name-only fe288df -- docs; git ls-files --others --exclude-standard -- docs`. Attesa: solo questi file:
+        - `docs/wiki/overview.md`;
+        - `docs/wiki/engineering/code-map.md`;
+        - `docs/wiki/operations/development.md`;
+        - `docs/wiki/architecture/context-map.md`;
+        - `docs/wiki/decisions/file-identity-primitives.md`;
+        - `docs/wiki/decisions/volume-class-observation.md`;
+        - `docs/wiki/index.md`;
+        - e, se la CLI lo ha scritto, `docs/wiki/log.md`.
+      - **Wiki valida.** Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `data.ok: true`, 9 pagine, nessun rilievo di severità `error`.
+      - **Pagine richieste `generated`.** Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated overview,engineering/code-map,operations/development,architecture/context-map,decisions/file-identity-primitives,decisions/volume-class-observation`. Attesa: stato 0, e nessuna delle sei pagine `stale` o `attention`.
+      - **Esiti ADR (AC-6).** Esegui `grep -cE "ADR-011: \*\*(confermato|emendato)\*\*" Spikes/02-fsevents-identity/RESULT.md; grep -cE "ADR-012: \*\*(confermato|emendato)\*\*" Spikes/02-fsevents-identity/RESULT.md`. Attesa: `1` e `1`.
+      - **Nessun task rimasto aperto.** Dopo aver marcato questo task `DONE`, esegui `archetipo spec show US-002`. Attesa: nessun task con `status: TODO`; tutti i task da TASK-01 a TASK-15 sono `DONE`.
+
+      ## Done
+      - [ ] AC-1 — `verify-fixtures` esce con 0; `check-volumes` e `identity` funzionano sul binario; `.data` e `runs` sono esclusi; `PROCEDURE.md`, fixture e misura sono versionabili.
+      - [ ] AC-2 — `IdentityTrialsTests`, `FsbenchIntegrationTests` e `ResultTraceabilityTests` (§ *Primitive per classe di volume*) sono verdi.
+      - [ ] AC-3 — `EventRecorderTests` e `ResultTraceabilityTests` (§ *Smontaggio, rimontaggio e cronologia*) sono verdi.
+      - [ ] AC-4 — `MechanismRuleTests` e `ResultTraceabilityTests` (§ *Meccanismo di aggiornamento per classe*) sono verdi.
+      - [ ] AC-5 — `TrafficCounterTests`, `DatalessProbeTests`, `CombineTests` (oracolo cieco) e `ResultTraceabilityTests` (§ *File non materializzati*) sono verdi.
+      - [ ] AC-6 — `MatrixRuleTests`, `IdentityCombinationTests` e `ResultTraceabilityTests` (§ *Matrice dei casi di FR-054*, esiti ADR) sono verdi, e `RESULT.md` ha un marcatore per ADR-011 e uno per ADR-012.
+      - [ ] AC-7 — le simmetrie di `ResultTraceabilityTests` e la regola su `non-disponibile` di `MatrixRuleTests` sono verdi.
+      - [ ] Nessuna diagnostica del compilatore, `swift format lint --strict` a 0, nessun volume rimasto montato, `xcodebuild` e `swiftlint` non invocati.
+      - [ ] Ambito: Spike 01, Spike 04 e `docs/PRD.md` sono intatti; sotto `docs/` sono cambiate solo le pagine del contratto Wiki e il catalogo.
+      - [ ] Wiki: `validate --profile bootstrap` dà `ok: true`, e le sei pagine richieste sono `generated`.
+      - [ ] Ordine rispettato: controlli eseguiti, questo task marcato `DONE`, `archetipo spec show US-002` ricaricato, nessun task `TODO`, e solo allora `archetipo spec review US-002`.
+
+      ## Blockers
+      None.
