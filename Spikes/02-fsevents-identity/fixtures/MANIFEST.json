@@ -1,0 +1,14 @@
+{
+  "files" : [
+    {
+      "path" : "IMG_0001.jpg",
+      "sha256" : "0c4af7f90c7cf9ddf939c8ea61fc7772084b28984892646f5b6e35bd5b006368",
+      "size" : 869
+    },
+    {
+      "path" : "IMG_0001.xmp",
+      "sha256" : "a92664c6a572609aa74457165d0f484c1fdd529f2e2148df39db660db25fd698",
+      "size" : 263
+    }
+  ]
+}

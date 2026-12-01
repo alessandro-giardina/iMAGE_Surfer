@@ -2,19 +2,16 @@
 type: overview
 title: iMAGE Surfer
 description: Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository e ambito della mappa
-status: reviewed
+status: generated
 sources:
     - path: Spikes/01-scale-memory
       role: implementation
     - path: Spikes/04-crash-recovery
       role: implementation
+    - path: Spikes/02-fsevents-identity
+      role: implementation
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:ebfc506b6934126a56b65a6bf1eff9b5cce54db968671efd19ada5641f4fdf2c
-    evidence_revision: 10ec6ad380b970b8afee728ac05a08f63794c9a4
-    evidence_hash: sha256:eff0fe57c51ac57e5d984aebf92dcdf4f80ad017b24b8ae35f2d67921e6bd336
-    reviewed_at: "2026-11-16T22:17:56Z"
 ---
 # iMAGE Surfer
 
@@ -48,12 +45,13 @@ Dichiarati nel PRD, non verificabili su codice:
 
 ## Stack
 
-Lo stack è **prescritto dal PRD**, e il **codice di prodotto continua a non esistere**. Nel repository esistono però **due pacchetti Swift di verifica**, entrambi pacchetti SwiftPM sotto `Spikes/`:
+Lo stack è **prescritto dal PRD**, e il **codice di prodotto continua a non esistere**. Nel repository esistono però **tre pacchetti Swift di verifica**, tutti pacchetti SwiftPM sotto `Spikes/`:
 
 - `Spikes/01-scale-memory/`, il **banco di misura del cancello tecnico n°1**: la libreria `BenchKit`, gli eseguibili `gen-dataset` e `bench` e la suite `BenchKitTests`;
+- `Spikes/02-fsevents-identity/`, il **banco del cancello tecnico n°2**: la libreria `ProbeKit`, l'eseguibile `fsbench` e la suite `ProbeKitTests`, senza dipendenze esterne e senza dipendenze dagli altri due pacchetti (le parti riprese sono copiate, non importate);
 - `Spikes/04-crash-recovery/`, il **banco del cancello tecnico n°4**: la libreria `CrashKit`, l'eseguibile `crashbench` e la suite `CrashKitTests`, senza dipendenze esterne e senza dipendenze dal primo pacchetto.
 
-Entrambi sono **dichiaratamente usa-e-getta** e non anticipano la struttura di pacchetti prevista dal PRD. Nel primo, code, cache di anteprime e banda di ritenzione esistono nella forma minima che serve a misurarle; nel secondo, macchina a stati, registro e classificatori.
+Tutti e tre sono **dichiaratamente usa-e-getta** e non anticipano la struttura di pacchetti prevista dal PRD. Nel primo, code, cache di anteprime e banda di ritenzione esistono nella forma minima che serve a misurarle; nel secondo, classi di volume, primitive di identità e registratore di eventi; nel terzo, macchina a stati, registro e classificatori.
 
 La colonna «Stato nel repository» distingue questo **materiale di misura sotto `Spikes/`** dal codice di prodotto. Una riga cambia solo dove il cancello dimostra l'uso della tecnologia.
 
@@ -64,12 +62,12 @@ La colonna «Stato nel repository» distingue questo **materiale di misura sotto
 | Interfaccia | SwiftUI con ponte AppKit (`NSCollectionView`) per la griglia | `NSCollectionView` in una finestra AppKit usata come **strumentazione di misura** del banco, non come interfaccia. SwiftUI assente |
 | Anteprime e immagini | QuickLook Thumbnailing, ImageIO, Core Image | QuickLook Thumbnailing e ImageIO usati dal banco come carichi di misura. Prima schermata su 3.000 immagini: p95 441,8 ms con la decodifica ridimensionata ImageIO e 1771,9 ms con Quick Look (`Spikes/01-scale-memory/RESULT.md`). Core Image assente |
 | Visione artificiale | Vision (feature print, volti, **landmark**; lo stato aperto/chiuso degli occhi è euristica dell'app, non API), Core ML | Vision usata dal banco come carico di misura (feature print più landmark dei volti), con un costo mediano da 1,74 a 4,33 MB per elemento. Core ML assente |
-| Osservazione filesystem | File System Events, eventi a granularità di file, identificatore d'evento persistito e legato al volume | assente |
-| Identità dei file | Chiavi di risorsa di Foundation + bookmark persistenti; combinazione da stabilire in Tappa 0 | assente |
+| Osservazione filesystem | File System Events, eventi a granularità di file, identificatore d'evento persistito e legato al volume | File System Events usato dal banco del cancello n°2 come **strumento di misura**, su cinque classi di volume; l'esito per classe è in [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Nessun osservatore di prodotto |
+| Identità dei file | Chiavi di risorsa di Foundation + bookmark persistenti; combinazione da stabilire in Tappa 0 | chiavi di risorsa (identificatore di risorsa, di file, di documento e di volume) e bookmark persistenti provati dal banco del cancello n°2 come **strumento di misura**. La combinazione adottata in `Spikes/02-fsevents-identity/RESULT.md` è `documentId` + `fileId`, qualificata dall'identificatore di volume: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md). Nessun catalogo di prodotto |
 | Coordinamento tra processi | `NSFileCoordinator` per gli accessi concorrenti al sidecar — **cooperativo**, non impositivo | assente |
 | Isolamento di processo | XPC — **non usato nell'MVP**, registrato come innesto previsto per isolare la decodifica di dati non fidati (ADR-016) | assente |
 | Persistenza | SQLite tramite GRDB.swift 7.x, in **due file distinti** con impostazioni di durabilità diverse (cache derivata, stato durevole); sidecar XMP (schema Basic) per i giudizi | assente |
-| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sole suite dei due banchi (`BenchKitTests`, `CrashKitTests`). La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. Lunga durata sugli eventi, XCUITest, integrazione continua e corpus di file malformati assenti |
+| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sole suite dei tre banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`). La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest, integrazione continua e corpus di file malformati assenti |
 
 <!-- archetipo:wiki section=scope -->
 
@@ -96,13 +94,19 @@ Anche il **cancello n°4 ha un esito scritto**, in `Spikes/04-crash-recovery/RES
 - il testo di sostituzione è proposto in `RESULT.md` e non è applicato al PRD;
 - il contratto di durabilità di `DurableState` (ADR-003) non è provato da questo cancello, che ha usato un registro JSONL.
 
-Restano aperti i cancelli n°2 e n°3, e con loro gli ADR-011, 012 e 013. La parte dell'intento che ne dipende è ancora un'ipotesi in attesa di verifica, non una decisione chiusa.
+Anche il **cancello n°2 ha un esito scritto**, in `Spikes/02-fsevents-identity/RESULT.md`, con la misura versionata in `Spikes/02-fsevents-identity/measurements/`:
+
+- ADR-011 è **emendato**: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md). La combinazione adottata è identificatore di documento più identificatore di file (`documentId` + `fileId`), con l'identificatore di volume come qualificatore; l'identificatore di risorsa non è una chiave persistita, e nessuna primitiva regge lo spostamento su un altro volume;
+- ADR-012 è **emendato**: [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Il meccanismo di aggiornamento è nominato per classe: notifiche su APFS locale, esterno APFS e cartella sincronizzata, notifiche più riconciliazione periodica sul volume di rete, aggiornamento manuale sull'esterno ExFAT; le classi `external-exfat`, `sync-gdrive` e `network-smb` sono a supporto limitato;
+- i testi di sostituzione sono proposti in `RESULT.md` e non sono applicati al PRD.
+
+Resta aperto il solo cancello n°3, e con lui ADR-013. La parte dell'intento che ne dipende è ancora un'ipotesi in attesa di verifica, non una decisione chiusa.
 
 **Esclusioni riportate dall'ispezione:** metadati del repository, directory di dipendenze e build, radice della Wiki configurata.
 
 **Aree non ispezionate:** l'inventario Git non era disponibile e l'ispezione ha usato la ricalibrazione da filesystem. Il progetto non è un repository Git al momento della compilazione.
 
-**Nota sull'ancoraggio delle evidenze.** Le pagine core citavano la radice del progetto (`.`) come sorgente tracciata perché la loro affermazione centrale era *non esiste ancora codice implementato*, e quell'affermazione sarebbe decaduta alla comparsa di codice in qualunque punto dell'albero. La condizione prevista si è verificata: esistono le directory sorgente reali `Spikes/01-scale-memory` e `Spikes/04-crash-recovery`. L'ancoraggio di questa pagina è quindi **ristretto** a quelle due directory, con ruolo di implementazione, e al PRD, con ruolo di intento. Quando comparirà il codice di prodotto, le sue directory si aggiungeranno come sorgenti.
+**Nota sull'ancoraggio delle evidenze.** Le pagine core citavano la radice del progetto (`.`) come sorgente tracciata perché la loro affermazione centrale era *non esiste ancora codice implementato*, e quell'affermazione sarebbe decaduta alla comparsa di codice in qualunque punto dell'albero. La condizione prevista si è verificata: esistono le directory sorgente reali `Spikes/01-scale-memory`, `Spikes/02-fsevents-identity` e `Spikes/04-crash-recovery`. L'ancoraggio di questa pagina è quindi **ristretto** a quelle tre directory, con ruolo di implementazione, e al PRD, con ruolo di intento. Quando comparirà il codice di prodotto, le sue directory si aggiungeranno come sorgenti.
 
 ## Concetti collegati
 
@@ -112,3 +116,5 @@ Restano aperti i cancelli n°2 e n°3, e con loro gli ADR-011, 012 e 013. La par
 - [PRD di iMAGE Surfer](/references/prd.md) — la fonte dell'intento
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — la decisione chiusa dal cancello n°1
 - [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md) — la decisione chiusa dal cancello n°4
+- [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) — ADR-011, chiuso dal cancello n°2
+- [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) — ADR-012, chiuso dal cancello n°2

@@ -443,7 +443,7 @@ tasks:
   - id: TASK-01
     title: Pacchetto SwiftPM Spikes/02-fsevents-identity con fixture versionate, percorsi, impronta dell'host, schema della misura e righe PROVA
     type: Impl
-    status: TODO
+    status: DONE
     body: |-
       ## Objective
       Esiste il pacchetto SwiftPM `Spikes/02-fsevents-identity/`, costruibile senza dipendenze, con:
@@ -552,10 +552,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-01
   - id: TASK-02
     title: Classi di volume - configurazione locale, ispezione, guardie e smontaggio-rimontaggio per classe, con configure, check-volumes e teardown
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-01
     body: |-
@@ -662,10 +663,11 @@ tasks:
 
       ## Blockers
       None. I test usano solo immagini disco: il disco USB, SMB e Drive servono in TASK-07.
+    ref: TASK-02
   - id: TASK-03
     title: Primitive di identità - campionamento, verdetti, scenari A1-A4 e prove M01-M10 della matrice di FR-054, con un processo figlio come altra applicazione
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-02
     body: |-
@@ -778,10 +780,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-03
   - id: TASK-04
     title: Registratore FSEvents e prove E01-E07 su consegna, smontaggio-rimontaggio, identificatore persistito e cronologia non disponibile, con le prove manuali
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-03
     body: |-
@@ -880,10 +883,11 @@ tasks:
 
       ## Blockers
       None. Le prove manuali si eseguono in TASK-07.
+    ref: TASK-04
   - id: TASK-05
     title: File non materializzati e trasferimenti, costo di enumerazione, regole pure di livello, combinazione e meccanismo, combine e run-all
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-03
       - TASK-04
@@ -992,10 +996,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-05
   - id: TASK-06
     title: Integrazione dello strumento sul binario reale con immagini disco di prova - catena configure, prove, combine, oracoli della baseline e controlli negativi
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-05
     body: |-
@@ -1053,10 +1058,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-06
   - id: TASK-07
     title: PROCEDURE.md per i quattro tipi di volume, esecuzione completa sui volumi reali, misura versionata, RESULT.md con gli esiti su ADR-011, ADR-012 e la matrice di FR-054
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-06
     body: |-
@@ -1252,10 +1258,11 @@ tasks:
       - la presenza del revisore per le prove manuali.
 
       Se macOS rifiuta il montaggio SMB da `127.0.0.1` (non provato in baseline), il task si ferma e lo riporta all'utente. **Non** si passa a NFS, a WebDAV o a un NAS senza una sua decisione.
+    ref: TASK-07
   - id: TASK-08
     title: Tracciabilità eseguibile di RESULT.md verso la misura versionata, in entrambe le direzioni, con le simmetrie di AC-7 e il rifiuto di una misura di prova
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-07
     body: |-
@@ -1327,10 +1334,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-08
   - id: TASK-09
     title: Wiki - crea la pagina di decisione decisions/file-identity-primitives con l'esito misurato su ADR-011 e la matrice di FR-054 per classe
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-08
     body: |-
@@ -1420,10 +1428,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-09
   - id: TASK-10
     title: Wiki - crea la pagina di decisione decisions/volume-class-observation con l'esito misurato su ADR-012 e il meccanismo per classe di volume
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-09
     body: |-
@@ -1514,10 +1523,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-10
   - id: TASK-11
     title: Wiki - aggiorna overview con il terzo banco dei cancelli, osservazione e identità misurate, e ADR-011 e ADR-012 chiusi dal cancello n°2
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-10
     body: |-
@@ -1574,10 +1584,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-11
   - id: TASK-12
     title: Wiki - aggiorna engineering/code-map con il pacchetto Spikes/02-fsevents-identity fuori dalla mappa dei domini
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-10
     body: |-
@@ -1633,10 +1644,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-12
   - id: TASK-13
     title: Wiki - aggiorna operations/development con toolchain, prerequisiti, test ed esito del cancello n°2, e i vincoli sulle raffiche ancora non misurati
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-10
     body: |-
@@ -1697,10 +1709,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-13
   - id: TASK-14
     title: Wiki - aggiorna architecture/context-map con l'area Catalogo cartella misurata e ADR-011 e ADR-012 fuori dagli ADR provvisori
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-10
     body: |-
@@ -1751,10 +1764,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-14
   - id: TASK-15
     title: Cancello finale - suite completa, stile, ambito, dimostrazione sul binario, Wiki e verifica che ogni task sia DONE prima della revisione
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-01
       - TASK-02
@@ -1859,3 +1873,4 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-15

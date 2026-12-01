@@ -2,19 +2,16 @@
 type: operations
 title: Sviluppo e operatività
 description: Build, test, esecuzione e distribuzione previsti per iMAGE Surfer; esistono solo le toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/, nessuna toolchain di prodotto né integrazione continua
-status: reviewed
+status: generated
 sources:
     - path: Spikes/01-scale-memory
+      role: implementation
+    - path: Spikes/02-fsevents-identity
       role: implementation
     - path: Spikes/04-crash-recovery
       role: implementation
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:8beb24cc9a8bed874189bf19da43696286481c52902c1e5b986434f0bb372d4b
-    evidence_revision: 10ec6ad380b970b8afee728ac05a08f63794c9a4
-    evidence_hash: sha256:eff0fe57c51ac57e5d984aebf92dcdf4f80ad017b24b8ae35f2d67921e6bd336
-    reviewed_at: "2026-11-16T22:17:56Z"
 ---
 # Sviluppo e operatività
 
@@ -50,6 +47,40 @@ Spikes/04-crash-recovery/.build/debug/crashbench run-matrix --profile full
 - **Prerequisito:** un'immagine disco APFS creata con `diskutil image`, incluso nel sistema, senza `sudo` e senza `hdiutil`, che su macOS 27.2 è deprecato. `crashbench setup` crea l'immagine se manca (`.data/work.asif`, formato ASIF, 64 MB, volume `CrashBench`) e la monta con `--nobrowse` sotto `.data/mnt`; `crashbench teardown` la espelle.
 - Il Cestino usato è quello del volume di lavoro, `.data/mnt/.Trashes/<uid>`, non quello dell'utente, che il banco non tocca mai.
 
+Il banco del cancello n°2 è un terzo pacchetto SwiftPM, `Spikes/02-fsevents-identity/`, senza dipendenze esterne e senza dipendenze dagli altri due banchi: le parti riprese sono copiate, non importate. Si costruisce con la toolchain Swift 6 dei Command Line Tools, senza Xcode. Dalla radice del repository:
+
+```sh
+swift build --package-path Spikes/02-fsevents-identity
+swift test  --package-path Spikes/02-fsevents-identity
+B=Spikes/02-fsevents-identity/.build/debug/fsbench
+$B check-volumes
+$B run-all
+$B combine Spikes/02-fsevents-identity/runs/*.json
+```
+
+- Si usa il binario `fsbench` attraverso la variabile `B`, come fa la procedura, e tutto si lancia nella **stessa finestra di terminale**:
+  - le prove manuali stampano righe `AZIONE` e attendono che l'operatore agisca;
+  - `B` e la password di SMB valgono solo nella finestra in cui sono state definite.
+- La sequenza completa è in `Spikes/02-fsevents-identity/PROCEDURE.md`:
+  1. `configure` per ogni classe di volume;
+  2. `check-volumes`, che deve stampare una riga `VOLUME … guardia=ok` per ognuna delle cinque classi;
+  3. le prove automatiche con `run-all`;
+  4. le prove manuali `remote-change`, `unplug-cycle` ed `erase-history`, quest'ultima per ultima perché cancella la partizione;
+  5. l'unione dei parziali con `combine`;
+  6. la chiusura con `teardown --all`.
+- `swift test` dura circa 2–3 minuti e monta immagini disco di prova sotto `.data/tests/`, che espelle da sé. Va lanciato con un timeout di almeno 600 s.
+- **Durata della misura completa**, da `RESULT.md` § *Configurazione*, sottosezione *Esecuzione*:
+  - le prove automatiche di quattro classi sono durate circa 26 minuti;
+  - quelle di Google Drive, rieseguite dopo una correzione dello strumento, circa 14 minuti;
+  - le prove manuali circa 16 minuti.
+
+  `PROCEDURE.md` stima per `run-all` da una a due ore, dominate dagli smontaggi e dai rimontaggi.
+- **Prerequisiti operativi**, predisposti una volta seguendo `PROCEDURE.md`:
+  - **un disco USB fisico dedicato e cancellabile**, da almeno 1 GB. L'operatore lo partiziona in `SPIKE02APFS` (APFS) e `SPIKE02EXFA` (ExFAT), e la partizione cancella il disco per intero. Il nome ExFAT è troncato perché macOS limita a 11 caratteri il nome di un volume ExFAT. La guardia accetta i due volumi solo se il disco fisico è esterno e non è un'immagine disco;
+  - **Condivisione file di macOS con SMB**, montata in loopback da `127.0.0.1`. Il montaggio si autentica con la password dell'account, che si esporta nella shell come `SPIKE02_SMB_PASSWORD` con `read -rs`: mai sulla riga di comando né in un file. La chiusura disattiva di nuovo la condivisione;
+  - **Google Drive per desktop** con un account personale e *Il mio Drive* in modalità streaming. Il percorso della cartella contiene l'account, e sta solo nella configurazione locale non versionata;
+  - **i permessi di macOS per l'app da cui si lancia il banco**, Terminale o VS Code: *File e cartelle* per i file di Google Drive e per i *Volumi di rete*, e *Automazione* per controllare Google Drive, che il banco chiude e riapre da sé. Se una richiesta è stata negata, macOS non la ripropone e serve l'Accesso completo al disco per quell'app.
+
 **Continua a non esistere alcuna toolchain per il prodotto.** Non c'è un progetto Xcode, non c'è un pacchetto sotto `Packages/`, non c'è alcuna automazione né pipeline di integrazione continua. Tutto ciò che segue sul prodotto è **prescritto dal PRD** e va verificato contro il repository quando la prima riga di codice di prodotto esisterà: [PRD di iMAGE Surfer](/references/prd.md).
 
 **Precedenza dichiarata dal PRD.** La costruzione completa è subordinata a quattro **cancelli tecnici** (Tappa 0), che vivranno sotto `Spikes/` insieme al proprio dataset, alla procedura di generazione e all'esito scritto:
@@ -57,13 +88,23 @@ Spikes/04-crash-recovery/.build/debug/crashbench run-matrix --profile full
 | # | Cancello | ADR che può invalidare |
 |---|---|---|
 | 1 | Prestazioni e memoria su 50.000 file, su dataset e hardware dichiarati — **concluso**: esito in `Spikes/01-scale-memory/RESULT.md`, ADR-009 **emendato** con valori misurati, NFR-P1 confermato, NFR-P9 e NFR-P10 emendati | ADR-009, e con esso NFR-P1, P9, P10 |
-| 2 | Eventi e identità su APFS, volume esterno, cartella sincronizzata, volume di rete — con mandato di concludere quali classi richiedono un meccanismo diverso, fino al supporto dichiarato come limitato | ADR-011, ADR-012 |
+| 2 | Eventi e identità su APFS, volume esterno, cartella sincronizzata, volume di rete — con mandato di concludere quali classi richiedono un meccanismo diverso, fino al supporto dichiarato come limitato — **concluso**: esito in `Spikes/02-fsevents-identity/RESULT.md`, ADR-011 e ADR-012 **emendati**. L'identità poggia su identificatore di file e identificatore di documento, qualificati dall'UUID del volume. Il meccanismo di aggiornamento è stabilito per classe di volume; volume esterno ExFAT, cartella sincronizzata (Google Drive) e volume di rete (SMB) sono a **supporto limitato**, e nessuna classe è risultata non supportata. Decisioni: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) | ADR-011, ADR-012 |
 | 3 | Round-trip XMP con Bridge, Lightroom, darktable, digiKam, **incluso uno scrittore che ignora il coordinamento di sistema** | ADR-013 |
 | 4 | Iniezione di arresti in ogni punto di un lotto, per stabilire quale dei **cinque esiti** si raggiunge e quali punti finiscono legittimamente in "bloccato in attesa dell'utente" — **concluso**: esito in `Spikes/04-crash-recovery/RESULT.md`, ADR-007 **emendato** con sei esiti invece di cinque, «interrotto prima di agire» aggiunto e «compensato» ridefinito; finiscono in "bloccato" solo gli errori sistemici incontrati da un passo. Decisione: [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md) | ADR-007 |
 
 Ogni cancello ha mandato esplicito di poter concludere che **qualcosa non è supportabile**: è un esito legittimo e non un fallimento. Con la revisione 1.3 il PRD dichiara chiuse le revisioni dell'architettura sulla carta — le domande rimaste si chiudono misurando.
 
-Il materiale dei cancelli 1 e 2 non è versionabile (50.000 file, volumi di prova esterni e di rete): il repository ne versiona la procedura di generazione e configurazione, non i dati. Il materiale del cancello 4 è invece versionato: le fixture del lotto in `Spikes/04-crash-recovery/fixtures/` e la misura citata da `RESULT.md` in `Spikes/04-crash-recovery/measurements/`. Non sono versionati l'immagine disco e lo stato del banco (`.data/`) né le esecuzioni di scarto (`runs/`).
+Il materiale del cancello 1 non è versionabile (50.000 file): il repository ne versiona la procedura di generazione, non i dati.
+
+Del cancello 2 sono versionate:
+
+- la procedura di configurazione dei volumi, `Spikes/02-fsevents-identity/PROCEDURE.md`;
+- le fixture minime in `Spikes/02-fsevents-identity/fixtures/`, con il manifest che ne fissa SHA-256 e dimensione;
+- l'unica misura citata da `RESULT.md`, in `Spikes/02-fsevents-identity/measurements/`.
+
+Non è mai versionato il contenuto dei volumi di prova: disco USB, cartella di Google Drive, condivisione SMB. Non sono versionati nemmeno `.data/`, che contiene la configurazione locale con il percorso di Drive, la radice locale e il montaggio SMB, e `runs/`.
+
+Il materiale del cancello 4 è invece versionato: le fixture del lotto in `Spikes/04-crash-recovery/fixtures/` e la misura citata da `RESULT.md` in `Spikes/04-crash-recovery/measurements/`. Non sono versionati l'immagine disco e lo stato del banco (`.data/`) né le esecuzioni di scarto (`runs/`).
 
 <!-- archetipo:wiki section=build -->
 
@@ -84,7 +125,7 @@ Il materiale dei cancelli 1 e 2 non è versionabile (50.000 file, volumi di prov
 
 ## Test previsti
 
-**Stato reale.** Le suite reali del repository sono due, una per banco, ed entrambe si eseguono a mano.
+**Stato reale.** Le suite reali del repository sono tre, una per banco, e tutte si eseguono a mano.
 
 `BenchKitTests`, sotto `Spikes/01-scale-memory`, si esegue con `swift test --package-path Spikes/01-scale-memory`. Copre tre ambiti:
 
@@ -100,12 +141,20 @@ Il materiale dei cancelli 1 e 2 non è versionabile (50.000 file, volumi di prov
 - l'arresto per `SIGKILL` sul binario reale `crashbench`, osservato dal processo padre, con il recupero in un nuovo processo;
 - la tracciabilità di `RESULT.md` verso la misura versionata in `measurements/`, in entrambe le direzioni.
 
+`ProbeKitTests`, sotto `Spikes/02-fsevents-identity`, si esegue con `swift test --package-path Spikes/02-fsevents-identity` e un timeout di almeno 600 s. Copre fra l'altro:
+
+- le regole pure da cui `RESULT.md` trae le conclusioni: livello di una prova della matrice, combinazione di primitive adottata, meccanismo di aggiornamento per classe;
+- lo strumento sul volume interno e su immagini disco di prova APFS ed ExFAT, montate al posto del disco USB. Valgono come classi esterne solo con un'autorizzazione esplicita dei test, `FSBENCH_TEST_ALLOW_VIRTUAL=1`;
+- il binario reale `fsbench`, eseguito come processo figlio, con controlli negativi che dimostrano che le guardie possono rifiutare;
+- l'assenza dell'account di Google Drive dalla misura versionata;
+- la tracciabilità di `RESULT.md` verso la misura versionata in `measurements/`, in entrambe le direzioni.
+
 Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la sessione di lunga durata del cancello (`bench scroll-memory --long-session 60`) si esegue a mano, e la pipeline resta da costruire. Ciò che segue è la strategia prescritta per il prodotto.
 
 - Swift Testing per unità e integrazione, con ogni pacchetto SPM testabile senza avviare l'interfaccia.
 - XCUITest sui percorsi critici di navigazione da tastiera, che il PRD identifica come contratto d'uso primario e quindi come superficie da coprire con test di interfaccia.
 - Fixture versionate nel repository come difesa sui casi limite: raffiche reali, duplicati byte-identici, immagini senza EXIF, HEIC, orientamenti EXIF non standard, sidecar XMP prodotti da strumenti di terze parti.
-- **Test di lunga durata** su cartella generata di grandi dimensioni, eseguiti in CI su ramo principale e prima di ogni rilascio, con soglie di fallimento dichiarate su: occupazione di memoria di picco, crescita dell'occupazione nel tempo, e numero di riconciliazioni prodotte da una raffica sintetica di eventi del filesystem. Il PRD li tratta come parte del contratto architetturale (ADR-009, ADR-012) e non come test facoltativi.
+- **Test di lunga durata** su cartella generata di grandi dimensioni, eseguiti in CI su ramo principale e prima di ogni rilascio, con soglie di fallimento dichiarate su: occupazione di memoria di picco, crescita dell'occupazione nel tempo, e numero di riconciliazioni prodotte da una raffica sintetica di eventi del filesystem. Il PRD li tratta come parte del contratto architetturale (ADR-009, ADR-012) e non come test facoltativi. Il cancello n°2 non ha provato raffiche: `Spikes/02-fsevents-identity/RESULT.md` indica questo test come la prima occasione per misurare le perdite di eventi sotto carico (`UserDropped`, `KernelDropped`).
 - **Test di iniezione di arresti** sui lotti di operazioni su file, eseguiti a ogni push: interrompono il lotto in ogni punto e verificano quale degli esiti dichiarati viene raggiunto, cinque nel PRD e sei dopo l'emendamento di ADR-007. Sono la verifica del contratto di ADR-007, che promette **recuperabilità e non atomicità**, e nemmeno la conclusione garantita: la proprietà da testare è che l'app riconosca sempre lo stato raggiunto e sappia nominare ciò che richiede intervento umano.
   - **Stato reale:** il meccanismo esiste come banco del cancello n°4 (`Spikes/04-crash-recovery/`, `crashbench run-matrix`), eseguito a mano e non in integrazione continua.
   - La sua esecuzione a ogni push resta una prescrizione del PRD per la Tappa 3, fuori dall'ambito del cancello.
@@ -133,7 +182,16 @@ Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la s
   | Parallelismo e stime per elemento | Stime al p95 per tipo di lavoro, formato e classe, con margine 1,5, riserva fissa per la visione, limite per elemento e banda di ritenzione 0,5/1,0 schermate |
 
   Il dettaglio della politica è in [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md).
-- **Vincoli ancora dichiarati, non misurati:** quiete a riposo, latenza della riconciliazione sotto raffica di eventi, aggiornamento del pannello metadati. Restano subordinati ai cancelli n°2 e n°3, ancora aperti, e alla costruzione.
+- **Il meccanismo di aggiornamento per classe di volume è misurato** dal cancello n°2, e vale per le cinque realizzazioni di `Spikes/02-fsevents-identity/RESULT.md` § *Configurazione*:
+  - notifiche su APFS locale, esterno APFS e Google Drive;
+  - notifiche e riconciliazione periodica a 30 s su SMB;
+  - aggiornamento manuale su ExFAT.
+
+  Il dettaglio è in [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md).
+- **Vincoli ancora dichiarati, non misurati:**
+  - **quiete a riposo**: resta subordinata alla costruzione;
+  - **latenza della riconciliazione sotto raffica di eventi**: resta non misurata **anche dopo il cancello n°2**, che non ha provato raffiche né perdite di eventi sotto carico (`RESULT.md` § *Limiti dichiarati*, punto 5). Dipende dalla costruzione e dal test di lunga durata;
+  - **aggiornamento del pannello metadati**: resta subordinato al cancello n°3, ancora aperto, e alla costruzione.
 
 <!-- archetipo:wiki section=deployment -->
 
@@ -149,3 +207,4 @@ Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la s
 - [Panoramica](/overview.md)
 - [Mappa del codice](/engineering/code-map.md)
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — la decisione chiusa dal cancello n°1
+- [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) — le decisioni chiuse dal cancello n°2
