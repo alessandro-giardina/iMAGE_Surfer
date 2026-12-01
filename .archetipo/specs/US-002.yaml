@@ -6,7 +6,7 @@ epic:
   title: Tappa 0 - Cancelli tecnici
 priority: HIGH
 points: 5
-status: REVIEW
+status: DONE
 scope: MVP
 body: |-
   Come Leonardo, architetto di iMAGE Surfer,
@@ -46,3 +46,5 @@ history:
     at: "2026-11-29T16:09:17Z"
   - status: REVIEW
     at: "2026-12-01T12:21:40Z"
+  - status: DONE
+    at: "2026-12-01T14:11:47Z"

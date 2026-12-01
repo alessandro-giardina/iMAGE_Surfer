@@ -15,9 +15,9 @@ sources:
       role: implementation
 review:
     content_hash: sha256:fecc2e8ce0a9ec6b2063f2ecace0184d4a3212427833d879b5b694cc0296e82a
-    evidence_revision: 10ec6ad380b970b8afee728ac05a08f63794c9a4
-    evidence_hash: sha256:33489aee09a3c6fd97f95cfc17f080f49753d9a636b8ad72105b263dc90a1729
-    reviewed_at: "2026-11-16T22:17:56Z"
+    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    evidence_hash: sha256:f3fc9d66608ac9f7670d0c57781d9ec5d2cda823a3ce9852c5d3f8c4d8c55d3f
+    reviewed_at: "2026-12-01T14:09:53Z"
 ---
 # Lotti di operazioni su file recuperabili con esiti dichiarati
 

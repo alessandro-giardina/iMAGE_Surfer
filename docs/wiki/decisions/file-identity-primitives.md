@@ -2,21 +2,26 @@
 type: decision
 title: Identità dei file dalle primitive di sistema, misurata per classe di volume
 description: ADR-011 emendato dal cancello n°2; identità su identificatore di file e identificatore di documento (documentId + fileId) qualificati dall'UUID del volume, con l'identificatore di documento assente su ExFAT e SMB, l'identificatore di file non dichiarato persistente su ExFAT, nessuna primitiva che regga lo spostamento su un altro volume e la matrice di FR-054 ripubblicata per classe
+status: reviewed
 decision_status: accepted
-status: generated
 sources:
-  - path: Spikes/02-fsevents-identity/RESULT.md
-    role: verification
-  - path: Spikes/02-fsevents-identity/measurements/fsprobe-20261201T105053Z-92443ce6.json
-    role: verification
-  - path: Spikes/02-fsevents-identity/Tests/ProbeKitTests/ResultTraceabilityTests.swift
-    role: verification
-  - path: Spikes/02-fsevents-identity/Sources/ProbeKit/IdentityTrials.swift
-    role: implementation
-  - path: Spikes/02-fsevents-identity/Sources/ProbeKit/IdentityCombination.swift
-    role: implementation
-  - path: Spikes/02-fsevents-identity/Sources/ProbeKit/MatrixRule.swift
-    role: implementation
+    - path: Spikes/02-fsevents-identity/RESULT.md
+      role: verification
+    - path: Spikes/02-fsevents-identity/measurements/fsprobe-20261201T105053Z-92443ce6.json
+      role: verification
+    - path: Spikes/02-fsevents-identity/Tests/ProbeKitTests/ResultTraceabilityTests.swift
+      role: verification
+    - path: Spikes/02-fsevents-identity/Sources/ProbeKit/IdentityTrials.swift
+      role: implementation
+    - path: Spikes/02-fsevents-identity/Sources/ProbeKit/IdentityCombination.swift
+      role: implementation
+    - path: Spikes/02-fsevents-identity/Sources/ProbeKit/MatrixRule.swift
+      role: implementation
+review:
+    content_hash: sha256:d78cb12f7ffb059d117edca14a2edfde873cdea49fa3d1f8a0ac6eae3663cd71
+    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    evidence_hash: sha256:58e5cae5457bd4ae5edddaa788349233cccdd042a16bd7c8094190376c2c2ba9
+    reviewed_at: "2026-12-01T14:07:57Z"
 ---
 # Identità dei file dalle primitive di sistema, misurata per classe di volume
 

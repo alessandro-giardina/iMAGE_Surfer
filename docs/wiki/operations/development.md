@@ -2,7 +2,7 @@
 type: operations
 title: Sviluppo e operatività
 description: Build, test, esecuzione e distribuzione previsti per iMAGE Surfer; esistono solo le toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/, nessuna toolchain di prodotto né integrazione continua
-status: generated
+status: reviewed
 sources:
     - path: Spikes/01-scale-memory
       role: implementation
@@ -12,6 +12,11 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
+review:
+    content_hash: sha256:c621949c635b003ce7a55d24bf5c28aa9117fbb3cb42d1d428d4f7d8c2a583e3
+    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    evidence_hash: sha256:6d344495cf292c388b7d0219c5c2d04c6001f7aae3132b23e3f866f5eaf5d5bc
+    reviewed_at: "2026-12-01T14:07:57Z"
 ---
 # Sviluppo e operatività
 

@@ -2,7 +2,7 @@
 type: code-map
 title: Mappa del codice
 description: Crosswalk fisico da domini a codice; tutto il codice del repository sta nei tre banchi di verifica usa-e-getta dei cancelli n°1, n°2 e n°4, fuori da ogni dominio di prodotto, quindi la mappa dei domini è vuota
-status: generated
+status: reviewed
 sources:
     - path: Spikes/01-scale-memory
       role: implementation
@@ -17,6 +17,11 @@ coverage:
       path: Spikes
       status: excluded
       note: Banco di verifica usa-e-getta dei cancelli tecnici (oggi Spikes/01-scale-memory, cancello n°1, Spikes/02-fsevents-identity, cancello n°2, e Spikes/04-crash-recovery, cancello n°4), deliberatamente fuori dalla mappa dei domini di prodotto e da non riusare; la conoscenza durevole che ne deriva è in decisions/work-admission-budget, in decisions/file-identity-primitives, in decisions/volume-class-observation e in decisions/recoverable-file-batches.
+review:
+    content_hash: sha256:43810193213333af54afc553d093f7cc3a3ed6bd53525d2c194208e56ff2837d
+    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    evidence_hash: sha256:f5b3bbdc085dc004e68ed08b7aa8796f11fe42efddf140cc3131f6694736de60
+    reviewed_at: "2026-12-01T14:07:57Z"
 ---
 # Mappa del codice
 

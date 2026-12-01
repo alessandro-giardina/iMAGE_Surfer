@@ -2,21 +2,26 @@
 type: decision
 title: Osservazione della cartella per classe di volume
 description: ADR-012 emendato dal cancello n°2; notifiche su APFS locale ed esterno APFS con supporto completo, notifiche su Google Drive, notifiche più riconciliazione periodica su SMB e aggiornamento manuale su ExFAT, con le ultime tre classi a supporto limitato, identificatore d'evento legato all'UUID del volume e a quello dell'archivio, e cronologia perduta che non si annuncia con alcun flag
+status: reviewed
 decision_status: accepted
-status: generated
 sources:
-  - path: Spikes/02-fsevents-identity/RESULT.md
-    role: verification
-  - path: Spikes/02-fsevents-identity/measurements/fsprobe-20261201T105053Z-92443ce6.json
-    role: verification
-  - path: Spikes/02-fsevents-identity/Tests/ProbeKitTests/ResultTraceabilityTests.swift
-    role: verification
-  - path: Spikes/02-fsevents-identity/Sources/ProbeKit/EventTrials.swift
-    role: implementation
-  - path: Spikes/02-fsevents-identity/Sources/ProbeKit/MechanismRule.swift
-    role: implementation
-  - path: Spikes/02-fsevents-identity/Sources/ProbeKit/DatalessTrials.swift
-    role: implementation
+    - path: Spikes/02-fsevents-identity/RESULT.md
+      role: verification
+    - path: Spikes/02-fsevents-identity/measurements/fsprobe-20261201T105053Z-92443ce6.json
+      role: verification
+    - path: Spikes/02-fsevents-identity/Tests/ProbeKitTests/ResultTraceabilityTests.swift
+      role: verification
+    - path: Spikes/02-fsevents-identity/Sources/ProbeKit/EventTrials.swift
+      role: implementation
+    - path: Spikes/02-fsevents-identity/Sources/ProbeKit/MechanismRule.swift
+      role: implementation
+    - path: Spikes/02-fsevents-identity/Sources/ProbeKit/DatalessTrials.swift
+      role: implementation
+review:
+    content_hash: sha256:a877608edb24ce518cdeccfb95d41d6238639f1b57934e78f8f8c7faaef07481
+    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    evidence_hash: sha256:a98cb1eae30cdeedf654fc87a3894a0c431b4efba8e5b826f7cd446c5c732a95
+    reviewed_at: "2026-12-01T14:07:57Z"
 ---
 # Osservazione della cartella per classe di volume
 

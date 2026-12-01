@@ -2,12 +2,17 @@
 type: context-map
 title: Mappa dei contesti
 description: Confini logici di iMAGE Surfer; nessun contesto è evidenziato da codice di prodotto, le dodici aree previste dal PRD sono registrate come non risolte, ADR-009, ADR-007, ADR-011 e ADR-012 sono chiusi dai cancelli n°1, n°4 e n°2 e resta provvisorio il solo ADR-013
-status: generated
+status: reviewed
 sources:
     - path: .
       role: repository-inventory
     - path: docs/PRD.md
       role: product-intent
+review:
+    content_hash: sha256:143833e0db070996a120b164e9372c935f122fa1e97fd3910a5c157892179702
+    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    evidence_hash: sha256:dc05d93ff30fb15119ada5c671923746ed98d2e94fa9be6ff71cb3d24af09a78
+    reviewed_at: "2026-12-01T14:07:57Z"
 ---
 # Mappa dei contesti
 
