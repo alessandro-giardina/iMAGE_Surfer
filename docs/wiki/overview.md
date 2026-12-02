@@ -10,13 +10,15 @@ sources:
       role: implementation
     - path: Spikes/02-fsevents-identity
       role: implementation
+    - path: Spikes/03-xmp-roundtrip
+      role: implementation
     - path: docs/PRD.md
       role: product-intent
 review:
-    content_hash: sha256:cebd27b25b4410d9cb2d14594d3fcf1b2bc0f64ba44c82106c0e0fa59c696ecc
-    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
-    evidence_hash: sha256:6d344495cf292c388b7d0219c5c2d04c6001f7aae3132b23e3f866f5eaf5d5bc
-    reviewed_at: "2026-12-01T14:07:57Z"
+    content_hash: sha256:60d7c9d907c7cb14ff4a6ed7c5f220fdf19a7e6ab4c14c08a98fa40391ed5a29
+    evidence_revision: 703b2bb80d226a57fca4550a0921ec5a60a5af95
+    evidence_hash: sha256:fed3defee3484ae9ffeeb8b201364e5bab11a2bb2281c6d99a9970d5c060f956
+    reviewed_at: "2026-12-02T19:53:35Z"
 ---
 # iMAGE Surfer
 
@@ -50,13 +52,14 @@ Dichiarati nel PRD, non verificabili su codice:
 
 ## Stack
 
-Lo stack è **prescritto dal PRD**, e il **codice di prodotto continua a non esistere**. Nel repository esistono però **tre pacchetti Swift di verifica**, tutti pacchetti SwiftPM sotto `Spikes/`:
+Lo stack è **prescritto dal PRD**, e il **codice di prodotto continua a non esistere**. Nel repository esistono però **quattro pacchetti Swift di verifica**, tutti pacchetti SwiftPM sotto `Spikes/`:
 
 - `Spikes/01-scale-memory/`, il **banco di misura del cancello tecnico n°1**: la libreria `BenchKit`, gli eseguibili `gen-dataset` e `bench` e la suite `BenchKitTests`;
-- `Spikes/02-fsevents-identity/`, il **banco del cancello tecnico n°2**: la libreria `ProbeKit`, l'eseguibile `fsbench` e la suite `ProbeKitTests`, senza dipendenze esterne e senza dipendenze dagli altri due pacchetti (le parti riprese sono copiate, non importate);
-- `Spikes/04-crash-recovery/`, il **banco del cancello tecnico n°4**: la libreria `CrashKit`, l'eseguibile `crashbench` e la suite `CrashKitTests`, senza dipendenze esterne e senza dipendenze dal primo pacchetto.
+- `Spikes/02-fsevents-identity/`, il **banco del cancello tecnico n°2**: la libreria `ProbeKit`, l'eseguibile `fsbench` e la suite `ProbeKitTests`, senza dipendenze esterne e senza dipendenze dagli altri pacchetti (le parti riprese sono copiate, non importate);
+- `Spikes/04-crash-recovery/`, il **banco del cancello tecnico n°4**: la libreria `CrashKit`, l'eseguibile `crashbench` e la suite `CrashKitTests`, senza dipendenze esterne e senza dipendenze dal primo pacchetto;
+- `Spikes/03-xmp-roundtrip/`, il **banco del cancello tecnico n°3**: la libreria `XMPKit`, gli eseguibili `xmpbench` e `xmpwriter` (lo scrittore simulato) e la suite `XMPKitTests`, senza dipendenze esterne e senza dipendenze dagli altri pacchetti.
 
-Tutti e tre sono **dichiaratamente usa-e-getta** e non anticipano la struttura di pacchetti prevista dal PRD. Nel primo, code, cache di anteprime e banda di ritenzione esistono nella forma minima che serve a misurarle; nel secondo, classi di volume, primitive di identità e registratore di eventi; nel terzo, macchina a stati, registro e classificatori.
+Tutti e quattro sono **dichiaratamente usa-e-getta** e non anticipano la struttura di pacchetti prevista dal PRD. Nel primo, code, cache di anteprime e banda di ritenzione esistono nella forma minima che serve a misurarle; nel secondo, classi di volume, primitive di identità e registratore di eventi; nel terzo, macchina a stati, registro e classificatori; nel quarto, pacchetto XMP, protocollo di scrittura e scrittore simulato.
 
 La colonna «Stato nel repository» distingue questo **materiale di misura sotto `Spikes/`** dal codice di prodotto. Una riga cambia solo dove il cancello dimostra l'uso della tecnologia.
 
@@ -69,10 +72,10 @@ La colonna «Stato nel repository» distingue questo **materiale di misura sotto
 | Visione artificiale | Vision (feature print, volti, **landmark**; lo stato aperto/chiuso degli occhi è euristica dell'app, non API), Core ML | Vision usata dal banco come carico di misura (feature print più landmark dei volti), con un costo mediano da 1,74 a 4,33 MB per elemento. Core ML assente |
 | Osservazione filesystem | File System Events, eventi a granularità di file, identificatore d'evento persistito e legato al volume | File System Events usato dal banco del cancello n°2 come **strumento di misura**, su cinque classi di volume; l'esito per classe è in [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Nessun osservatore di prodotto |
 | Identità dei file | Chiavi di risorsa di Foundation + bookmark persistenti; combinazione da stabilire in Tappa 0 | chiavi di risorsa (identificatore di risorsa, di file, di documento e di volume) e bookmark persistenti provati dal banco del cancello n°2 come **strumento di misura**. La combinazione adottata in `Spikes/02-fsevents-identity/RESULT.md` è `documentId` + `fileId`, qualificata dall'identificatore di volume: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md). Nessun catalogo di prodotto |
-| Coordinamento tra processi | `NSFileCoordinator` per gli accessi concorrenti al sidecar — **cooperativo**, non impositivo | assente |
+| Coordinamento tra processi | `NSFileCoordinator` per gli accessi concorrenti al sidecar — **cooperativo**, non impositivo | `NSFileCoordinator` usato dal banco del cancello n°3 come **strumento di misura**, fra due processi (il banco e lo scrittore simulato `xmpwriter`), senza `NSFilePresenter`; l'esito è in [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md). Nessun sidecar di prodotto |
 | Isolamento di processo | XPC — **non usato nell'MVP**, registrato come innesto previsto per isolare la decodifica di dati non fidati (ADR-016) | assente |
-| Persistenza | SQLite tramite GRDB.swift 7.x, in **due file distinti** con impostazioni di durabilità diverse (cache derivata, stato durevole); sidecar XMP (schema Basic) per i giudizi | assente |
-| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sole suite dei tre banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`). La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest, integrazione continua e corpus di file malformati assenti |
+| Persistenza | SQLite tramite GRDB.swift 7.x, in **due file distinti** con impostazioni di durabilità diverse (cache derivata, stato durevole); sidecar XMP (schema Basic) per i giudizi | il sidecar XMP esiste solo come fixture e materiale di misura del banco del cancello n°3 (`Spikes/03-xmp-roundtrip/fixtures/` e le copie di lavoro non versionate). SQLite e GRDB restano assenti |
+| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sole suite dei quattro banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`, `XMPKitTests`). La matrice delle intrusioni sul sidecar esiste come sottocomando del banco del cancello n°3 (`xmpbench run-all`), eseguito a mano. La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest, integrazione continua e corpus di file malformati assenti |
 
 <!-- archetipo:wiki section=scope -->
 
@@ -84,7 +87,7 @@ La colonna «Stato nel repository» distingue questo **materiale di misura sotto
 
 1. scala e memoria su 50.000 file;
 2. matrice eventi e identità su APFS, volume esterno, cartella sincronizzata e volume di rete;
-3. round-trip XMP con strumenti reali;
+3. protocollo di scrittura XMP con uno scrittore simulato, coordinato e non coordinato, senza strumenti reali (revisione 1.4 del PRD);
 4. iniezione di arresti su un lotto di operazioni.
 
 Il PRD dichiara **provvisori** gli ADR-007, 009, 011, 012 e 013 fino all'esito dei cancelli. Il **cancello n°1 ha ora un esito scritto**, in `Spikes/01-scale-memory/RESULT.md`:
@@ -105,13 +108,20 @@ Anche il **cancello n°2 ha un esito scritto**, in `Spikes/02-fsevents-identity/
 - ADR-012 è **emendato**: [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Il meccanismo di aggiornamento è nominato per classe: notifiche su APFS locale, esterno APFS e cartella sincronizzata, notifiche più riconciliazione periodica sul volume di rete, aggiornamento manuale sull'esterno ExFAT; le classi `external-exfat`, `sync-gdrive` e `network-smb` sono a supporto limitato;
 - i testi di sostituzione sono proposti in `RESULT.md` e non sono applicati al PRD.
 
-Resta aperto il solo cancello n°3, e con lui ADR-013. La parte dell'intento che ne dipende è ancora un'ipotesi in attesa di verifica, non una decisione chiusa.
+Anche il **cancello n°3 ha un esito scritto**, in `Spikes/03-xmp-roundtrip/RESULT.md`, con la misura versionata in `Spikes/03-xmp-roundtrip/measurements/`:
+
+- ADR-013 è **emendato**: [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md). Reggono il nome `foto.jpg.xmp`, lo scarto come `xmp:Label = Reject` indipendente dalle stelle e la conservazione dei campi sconosciuti; il controllo della versione diventa per campi del giudizio e la sostituzione diventa per scambio (`renamex_np` con `RENAME_SWAP`), perché con `rename(2)` uno scrittore non coordinato entrato fra il controllo e la sostituzione va perso in silenzio in 20 ripetizioni su 20;
+- per punto della finestra di scrittura, contro lo scrittore simulato non coordinato e con lo scambio: P1 è rilevato dal controllo della versione, P2 dalla sostituzione, P3 dalla verifica dopo la sostituzione, ciascuno in 20 ripetizioni su 20 per cella; P4, dopo la verifica, sfugge alla scrittura ed è rilevato solo all'accesso successivo, simulato dal banco, in 20 ripetizioni su 20;
+- il testo di sostituzione è proposto in `RESULT.md` e non è applicato al PRD; la misura copre il solo disco interno APFS, e su volume esterno, cartella sincronizzata e volume di rete il testo prevede un contratto ridotto, con la finestra fra controllo e sostituzione dichiarata scoperta dove manca `RENAME_SWAP`;
+- l'interoperabilità con Bridge, Lightroom, darktable e digiKam, cioè la lettura di `foto.jpg.xmp` e dell'etichetta `Reject`, resta **non misurata**: nessuno strumento reale è stato usato.
+
+Con il cancello n°3 tutti e quattro i cancelli di Tappa 0 hanno un esito scritto.
 
 **Esclusioni riportate dall'ispezione:** metadati del repository, directory di dipendenze e build, radice della Wiki configurata.
 
 **Aree non ispezionate:** l'inventario Git non era disponibile e l'ispezione ha usato la ricalibrazione da filesystem. Il progetto non è un repository Git al momento della compilazione.
 
-**Nota sull'ancoraggio delle evidenze.** Le pagine core citavano la radice del progetto (`.`) come sorgente tracciata perché la loro affermazione centrale era *non esiste ancora codice implementato*, e quell'affermazione sarebbe decaduta alla comparsa di codice in qualunque punto dell'albero. La condizione prevista si è verificata: esistono le directory sorgente reali `Spikes/01-scale-memory`, `Spikes/02-fsevents-identity` e `Spikes/04-crash-recovery`. L'ancoraggio di questa pagina è quindi **ristretto** a quelle tre directory, con ruolo di implementazione, e al PRD, con ruolo di intento. Quando comparirà il codice di prodotto, le sue directory si aggiungeranno come sorgenti.
+**Nota sull'ancoraggio delle evidenze.** Le pagine core citavano la radice del progetto (`.`) come sorgente tracciata perché la loro affermazione centrale era *non esiste ancora codice implementato*, e quell'affermazione sarebbe decaduta alla comparsa di codice in qualunque punto dell'albero. La condizione prevista si è verificata: esistono le directory sorgente reali `Spikes/01-scale-memory`, `Spikes/02-fsevents-identity`, `Spikes/03-xmp-roundtrip` e `Spikes/04-crash-recovery`. L'ancoraggio di questa pagina è quindi **ristretto** a quelle quattro directory, con ruolo di implementazione, e al PRD, con ruolo di intento. Quando comparirà il codice di prodotto, le sue directory si aggiungeranno come sorgenti.
 
 ## Concetti collegati
 
@@ -123,3 +133,4 @@ Resta aperto il solo cancello n°3, e con lui ADR-013. La parte dell'intento che
 - [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md) — la decisione chiusa dal cancello n°4
 - [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) — ADR-011, chiuso dal cancello n°2
 - [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) — ADR-012, chiuso dal cancello n°2
+- [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) — ADR-013, chiuso dal cancello n°3

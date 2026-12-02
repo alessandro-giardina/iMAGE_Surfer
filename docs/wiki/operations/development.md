@@ -8,15 +8,17 @@ sources:
       role: implementation
     - path: Spikes/02-fsevents-identity
       role: implementation
+    - path: Spikes/03-xmp-roundtrip
+      role: implementation
     - path: Spikes/04-crash-recovery
       role: implementation
     - path: docs/PRD.md
       role: product-intent
 review:
-    content_hash: sha256:c621949c635b003ce7a55d24bf5c28aa9117fbb3cb42d1d428d4f7d8c2a583e3
-    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
-    evidence_hash: sha256:6d344495cf292c388b7d0219c5c2d04c6001f7aae3132b23e3f866f5eaf5d5bc
-    reviewed_at: "2026-12-01T14:07:57Z"
+    content_hash: sha256:cb5011c3ea4cf048bd6e8f5a80e86b8b5441ff20f51dc717a832a45b6eb8eda9
+    evidence_revision: 703b2bb80d226a57fca4550a0921ec5a60a5af95
+    evidence_hash: sha256:fed3defee3484ae9ffeeb8b201364e5bab11a2bb2281c6d99a9970d5c060f956
+    reviewed_at: "2026-12-02T19:53:35Z"
 ---
 # Sviluppo e operatività
 
@@ -86,6 +88,30 @@ $B combine Spikes/02-fsevents-identity/runs/*.json
   - **Google Drive per desktop** con un account personale e *Il mio Drive* in modalità streaming. Il percorso della cartella contiene l'account, e sta solo nella configurazione locale non versionata;
   - **i permessi di macOS per l'app da cui si lancia il banco**, Terminale o VS Code: *File e cartelle* per i file di Google Drive e per i *Volumi di rete*, e *Automazione* per controllare Google Drive, che il banco chiude e riapre da sé. Se una richiesta è stata negata, macOS non la ripropone e serve l'Accesso completo al disco per quell'app.
 
+Il banco del cancello n°3 è un quarto pacchetto SwiftPM, `Spikes/03-xmp-roundtrip/`, senza dipendenze esterne e senza dipendenze dagli altri tre banchi: le parti riprese sono copiate, non importate. Contiene due eseguibili: `xmpbench`, il banco, che fa la parte dell'app, e `xmpwriter`, lo **scrittore simulato** che il banco avvia come processo separato. Dalla radice del repository:
+
+```sh
+swift build --package-path Spikes/03-xmp-roundtrip
+swift test  --package-path Spikes/03-xmp-roundtrip
+Spikes/03-xmp-roundtrip/.build/debug/xmpbench verify-fixtures
+Spikes/03-xmp-roundtrip/.build/debug/xmpbench interference --mode non-coordinata --repetitions 3
+Spikes/03-xmp-roundtrip/.build/debug/xmpbench run-all --repetitions 20
+```
+
+- I binari risolvono fixture, dati ed esecuzioni dalla posizione dei propri sorgenti. Il banco trova `xmpwriter` accanto a sé, e `XMPWRITER_PATH` lo sostituisce. `PROCEDURE.md` abbrevia il percorso di `xmpbench` con la variabile `B`, da ridefinire in ogni nuova finestra di terminale.
+- `swift test` ricostruisce anche `xmpbench` e `xmpwriter`, perché i test di integrazione li eseguono, e dura circa 20 s. Le sue esecuzioni usano directory temporanee sotto `.data/tests/`, mai `runs/` né `measurements/`.
+- `verify-fixtures` esce con 1, nominando il file, se una fixture diverge da `fixtures/MANIFEST.json` o se c'è un file non elencato. Ogni esecuzione di misura lo ripete da sé.
+- La sequenza completa è in `Spikes/03-xmp-roundtrip/PROCEDURE.md`:
+  1. build, test e verifica delle fixture;
+  2. la dimostrazione manuale: prove di andata e ritorno con `roundtrip`, poi lo scrittore simulato coordinato e non coordinato con `interference`;
+  3. la misura completa con `run-all`, e la copia **a mano** del JSON da `runs/` a `measurements/`;
+  4. la chiusura.
+- **Prerequisiti:**
+  - il repository su un **disco interno APFS**: il banco lavora sotto `Spikes/03-xmp-roundtrip/.data/`, sullo stesso volume, e la strategia `swap` usa `renamex_np(…, RENAME_SWAP)`, che APFS offre;
+  - **nessun `sudo`**, nessun volume esterno, nessuna rete, nessun permesso di sistema da concedere;
+  - nessuno strumento reale: Bridge, Lightroom, darktable e digiKam non si installano e non si aprono.
+- **Durata della misura completa**, da `RESULT.md` § *Configurazione*: 55,2 s, in un'unica esecuzione di `xmpbench run-all --repetitions 20 --unknown-trials 20 --grace-ms 200`, che esplicita i valori predefiniti del comando sopra. `PROCEDURE.md` stima circa un minuto.
+
 **Continua a non esistere alcuna toolchain per il prodotto.** Non c'è un progetto Xcode, non c'è un pacchetto sotto `Packages/`, non c'è alcuna automazione né pipeline di integrazione continua. Tutto ciò che segue sul prodotto è **prescritto dal PRD** e va verificato contro il repository quando la prima riga di codice di prodotto esisterà: [PRD di iMAGE Surfer](/references/prd.md).
 
 **Precedenza dichiarata dal PRD.** La costruzione completa è subordinata a quattro **cancelli tecnici** (Tappa 0), che vivranno sotto `Spikes/` insieme al proprio dataset, alla procedura di generazione e all'esito scritto:
@@ -94,7 +120,7 @@ $B combine Spikes/02-fsevents-identity/runs/*.json
 |---|---|---|
 | 1 | Prestazioni e memoria su 50.000 file, su dataset e hardware dichiarati — **concluso**: esito in `Spikes/01-scale-memory/RESULT.md`, ADR-009 **emendato** con valori misurati, NFR-P1 confermato, NFR-P9 e NFR-P10 emendati | ADR-009, e con esso NFR-P1, P9, P10 |
 | 2 | Eventi e identità su APFS, volume esterno, cartella sincronizzata, volume di rete — con mandato di concludere quali classi richiedono un meccanismo diverso, fino al supporto dichiarato come limitato — **concluso**: esito in `Spikes/02-fsevents-identity/RESULT.md`, ADR-011 e ADR-012 **emendati**. L'identità poggia su identificatore di file e identificatore di documento, qualificati dall'UUID del volume. Il meccanismo di aggiornamento è stabilito per classe di volume; volume esterno ExFAT, cartella sincronizzata (Google Drive) e volume di rete (SMB) sono a **supporto limitato**, e nessuna classe è risultata non supportata. Decisioni: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) | ADR-011, ADR-012 |
-| 3 | Round-trip XMP con Bridge, Lightroom, darktable, digiKam, **incluso uno scrittore che ignora il coordinamento di sistema** | ADR-013 |
+| 3 | Protocollo di scrittura XMP con uno **scrittore simulato**, coordinato e non coordinato, senza strumenti reali (revisione 1.4 del PRD) — **concluso**: esito in `Spikes/03-xmp-roundtrip/RESULT.md`, ADR-013 **emendato**. Contro uno scrittore non coordinato, con la sostituzione per scambio (`renamex_np` con `RENAME_SWAP`) il protocollo rileva l'intruso a P1 al controllo della versione, a P2 alla sostituzione e a P3 alla verifica, in 20 ripetizioni su 20; a P4, dopo la verifica, lo rileva solo l'accesso successivo. Con `rename(2)`, come lo scriveva ADR-013, l'intruso a P2 va perso in silenzio in 20 ripetizioni su 20. Interoperabilità con Bridge, Lightroom, darktable e digiKam non misurata. Decisione: [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) | ADR-013 |
 | 4 | Iniezione di arresti in ogni punto di un lotto, per stabilire quale dei **cinque esiti** si raggiunge e quali punti finiscono legittimamente in "bloccato in attesa dell'utente" — **concluso**: esito in `Spikes/04-crash-recovery/RESULT.md`, ADR-007 **emendato** con sei esiti invece di cinque, «interrotto prima di agire» aggiunto e «compensato» ridefinito; finiscono in "bloccato" solo gli errori sistemici incontrati da un passo. Decisione: [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md) | ADR-007 |
 
 Ogni cancello ha mandato esplicito di poter concludere che **qualcosa non è supportabile**: è un esito legittimo e non un fallimento. Con la revisione 1.3 il PRD dichiara chiuse le revisioni dell'architettura sulla carta — le domande rimaste si chiudono misurando.
@@ -110,6 +136,8 @@ Del cancello 2 sono versionate:
 Non è mai versionato il contenuto dei volumi di prova: disco USB, cartella di Google Drive, condivisione SMB. Non sono versionati nemmeno `.data/`, che contiene la configurazione locale con il percorso di Drive, la radice locale e il montaggio SMB, e `runs/`.
 
 Il materiale del cancello 4 è invece versionato: le fixture del lotto in `Spikes/04-crash-recovery/fixtures/` e la misura citata da `RESULT.md` in `Spikes/04-crash-recovery/measurements/`. Non sono versionati l'immagine disco e lo stato del banco (`.data/`) né le esecuzioni di scarto (`runs/`).
+
+Anche il materiale del cancello 3 è versionato: le fixture in `Spikes/03-xmp-roundtrip/fixtures/`, con `MANIFEST.json` che ne fissa SHA-256 e dimensione, e la misura citata da `RESULT.md` in `Spikes/03-xmp-roundtrip/measurements/`. Non sono versionati `.data/`, con le copie di lavoro, le copie delle versioni precedenti e gli intrusi conservati, e `runs/`, con i JSON parziali e i log.
 
 <!-- archetipo:wiki section=build -->
 
@@ -130,7 +158,7 @@ Il materiale del cancello 4 è invece versionato: le fixture del lotto in `Spike
 
 ## Test previsti
 
-**Stato reale.** Le suite reali del repository sono tre, una per banco, e tutte si eseguono a mano.
+**Stato reale.** Le suite reali del repository sono quattro, una per banco, e tutte si eseguono a mano.
 
 `BenchKitTests`, sotto `Spikes/01-scale-memory`, si esegue con `swift test --package-path Spikes/01-scale-memory`. Copre tre ambiti:
 
@@ -153,6 +181,13 @@ Il materiale del cancello 4 è invece versionato: le fixture del lotto in `Spike
 - il binario reale `fsbench`, eseguito come processo figlio, con controlli negativi che dimostrano che le guardie possono rifiutare;
 - l'assenza dell'account di Google Drive dalla misura versionata;
 - la tracciabilità di `RESULT.md` verso la misura versionata in `measurements/`, in entrambe le direzioni.
+
+`XMPKitTests`, sotto `Spikes/03-xmp-roundtrip`, si esegue con `swift test --package-path Spikes/03-xmp-roundtrip`. Copre:
+
+- il pacchetto XMP e il giudizio: nome del sidecar, rating, scarto come `xmp:Label = Reject` con l'etichetta precedente, campi sconosciuti conservati, sidecar malformato mai riscritto;
+- il protocollo di scrittura, con i controlli negativi: con `rename(2)` uno scrittore non coordinato a P2 è una perdita silenziosa, con `swap` è rilevato alla sostituzione;
+- l'integrazione sui due binari reali, `xmpbench` e `xmpwriter`, eseguiti come processi figli;
+- la tracciabilità di `RESULT.md` verso la misura versionata in `measurements/`, in entrambe le direzioni, con l'esito su ADR-013 ricalcolato.
 
 Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la sessione di lunga durata del cancello (`bench scroll-memory --long-session 60`) si esegue a mano, e la pipeline resta da costruire. Ciò che segue è la strategia prescritta per il prodotto.
 
@@ -193,10 +228,17 @@ Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la s
   - aggiornamento manuale su ExFAT.
 
   Il dettaglio è in [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md).
+- **Il protocollo di scrittura del sidecar è misurato** dal cancello n°3, contro uno scrittore simulato e per un volume APFS interno, il solo di `Spikes/03-xmp-roundtrip/RESULT.md` § *Configurazione*:
+  - la strategia che regge è la **sostituzione per scambio** (`renamex_np` con `RENAME_SWAP`), con il controllo della versione per campi del giudizio;
+  - contro uno scrittore non coordinato copre tre punti della finestra di scrittura: P1 al controllo della versione, P2 alla sostituzione, P3 alla verifica dopo la sostituzione;
+  - P4, dopo la verifica, resta fuori dalla scrittura e lo rileva solo l'accesso successivo;
+  - ExFAT, SMB e cartelle sincronizzate non sono misurati, e lì `RENAME_SWAP` può non essere disponibile.
+
+  Il dettaglio è in [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md).
 - **Vincoli ancora dichiarati, non misurati:**
   - **quiete a riposo**: resta subordinata alla costruzione;
   - **latenza della riconciliazione sotto raffica di eventi**: resta non misurata **anche dopo il cancello n°2**, che non ha provato raffiche né perdite di eventi sotto carico (`RESULT.md` § *Limiti dichiarati*, punto 5). Dipende dalla costruzione e dal test di lunga durata;
-  - **aggiornamento del pannello metadati**: resta subordinato al cancello n°3, ancora aperto, e alla costruzione.
+  - **aggiornamento del pannello metadati**: resta subordinato alla costruzione. Nessun cancello lo misura: il cancello n°3 riguarda la scrittura del sidecar, non la vista dei metadati.
 
 <!-- archetipo:wiki section=deployment -->
 
@@ -213,3 +255,4 @@ Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la s
 - [Mappa del codice](/engineering/code-map.md)
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — la decisione chiusa dal cancello n°1
 - [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) — le decisioni chiuse dal cancello n°2
+- [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) — la decisione chiusa dal cancello n°3

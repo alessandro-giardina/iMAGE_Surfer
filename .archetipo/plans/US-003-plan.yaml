@@ -1,0 +1,1595 @@
+schema: archetipo/plan/v2
+spec_code: US-003
+body: |-
+  # US-003: Cancello 3 - verificare il protocollo di scrittura del sidecar XMP con uno scrittore simulato, coordinato e non coordinato — Piano di implementazione
+
+  **Generato da:** ARchetipo Planning Team
+  **Data:** 2026-12-01
+
+  ---
+
+  ## Spec
+
+  **Epic:** EP-001 — Tappa 0 - Cancelli tecnici
+  **Priorità:** HIGH | **Punti:** 5
+
+  **User story**
+
+  Come Leonardo, architetto di iMAGE Surfer, voglio provare il protocollo di scrittura del sidecar XMP deciso per ADR-013 - nome `foto.jpg.xmp`, scarto come etichetta `Reject` indipendente dalle stelle, campi sconosciuti conservati - contro uno scrittore simulato che sostituisce lo stesso sidecar sia partecipando al coordinamento di sistema sia ignorandolo deliberatamente, così che ADR-013 sia confermato oppure emendato con esiti misurati, e si sappia, prima di costruire il pacchetto `Sidecar`, se la verifica dopo la sostituzione rileva davvero un intruso non coordinato.
+
+  **Criteri di accettazione**
+
+  - AC-1 - Esiste `Spikes/03-xmp-roundtrip/` con le fixture versionate del cancello: immagini di prova, un sidecar con campi sconosciuti all'app, un sidecar con un'etichetta `xmp:Label` diversa da `Reject` e un sidecar malformato.
+  - AC-2 - `Spikes/03-xmp-roundtrip/` contiene uno **scrittore simulato**, eseguibile a richiesta e in concorrenza con il banco, in due modalità: **coordinata** (`NSFileCoordinator`) e **non coordinata**.
+  - AC-3 - Registrare un giudizio per `foto.jpg` produce `foto.jpg.xmp`; nessun `foto.xmp`; `foto.jpg` byte per byte identico.
+  - AC-4 - `foto.jpg` e `foto.heic` con giudizi diversi hanno due sidecar distinti, e la rilettura restituisce a ciascuna il proprio giudizio.
+  - AC-5 - Scarto su un'immagine con 1 stella: `xmp:Label = "Reject"` e `xmp:Rating = 1`; tolto lo scarto, etichetta rimossa e ancora `xmp:Rating = 1`.
+  - AC-6 - Su un sidecar con `xmp:Label = "Red"` di terzi lo scarto porta l'etichetta a `Reject`, e toglierlo la riporta a `Red`, anche se il processo del banco termina fra le due azioni.
+  - AC-7 - Alla lettura di un sidecar non scritto dal banco, `Reject` è «da scartare», qualunque altro valore no.
+  - AC-8 - `RESULT.md` riporta per ogni campo sconosciuto se è sopravvissuto invariato alla riscrittura del rating, con prove eseguite e riuscite.
+  - AC-9 - Un sidecar malformato è segnalato con il motivo, non riscritto, e resta byte per byte identico.
+  - AC-10 - `RESULT.md` riporta l'esito con lo scrittore **coordinato**: ripetizioni senza valori persi né conflitti dichiarati, e le altre.
+  - AC-11 - `RESULT.md` riporta l'esito con lo scrittore **non coordinato** per ciascuno dei quattro punti della finestra, con le ripetizioni in cui la verifica rileva l'interferenza, quelle in cui non la rileva e quelle in cui la versione precedente è recuperata integralmente.
+  - AC-12 - `RESULT.md` dichiara che nessuno strumento reale è stato usato e che l'interoperabilità con Bridge, Lightroom, darktable e digiKam resta non misurata; lo scrittore simulato non imita nessuno di essi.
+  - AC-13 - `RESULT.md` chiude con l'esito su ADR-013: **confermato**, **emendato** con il testo di sostituzione, oppure **non supportabile nella forma promessa** con il contratto ridotto.
+
+  Il testo completo, con *Dimostra* e *Fuori ambito*, resta quello della spec nel backlog.
+
+  **Fuori ambito ribadito dal piano.** Nessuno strumento reale e nessuna imitazione. Nessun pacchetto `Sidecar/` di prodotto, nessuno stato di sincronizzazione in interfaccia, nessun `DurableState`. Il piano **non modifica `docs/PRD.md`**: come per i cancelli n°1, n°2 e n°4, il testo di sostituzione di ADR-013 sta in `RESULT.md` e non si applica al documento di prodotto.
+
+  ---
+
+  ## Soluzione tecnica
+
+  Un quarto banco usa-e-getta, `Spikes/03-xmp-roundtrip/`, costruito come i banchi n°2 e n°4: pacchetto SwiftPM senza dipendenze esterne, compilato con i soli Command Line Tools, esiti scritti in un JSON versionato e un `RESULT.md` verificato contro quel JSON in entrambe le direzioni. Il banco esegue il protocollo di ADR-013 su un volume APFS locale. Lo scrittore simulato è un **eseguibile separato**, così il coordinamento è davvero fra due processi. Gli intrusi entrano in quattro punti **forzati da ganci** del protocollo, non lasciati alla temporizzazione.
+
+  ### Pacchetto
+
+  | Elemento | Contenuto |
+  |---|---|
+  | `Package.swift` | `name: "XMPRoundtripSpike"`, `platforms: [.macOS(.v15)]`, modalità Swift 6 su ogni target. Blocco `testingMacroPluginSettings` **copiato** da `Spikes/02-fsevents-identity/Package.swift` |
+  | `XMPKit` (libreria) | percorsi, fixture e manifest, impronta dell'host, pacchetto XMP, giudizio, campi sconosciuti, nome del sidecar, protocollo di scrittura, prove, regola di esito |
+  | `xmpbench` (eseguibile) | il banco, che fa la parte dell'app: un sottocomando per azione |
+  | `xmpwriter` (eseguibile) | lo **scrittore simulato**, generico, in modalità `coordinata` o `non-coordinata` |
+  | `XMPKitTests` (test) | Swift Testing; dipende da `XMPKit`, `xmpbench` e `xmpwriter`, così `swift test` ricostruisce i binari usati dai test di integrazione |
+
+  Variabili d'ambiente: `XMPBENCH_DATA_DIR` (predefinita `<pacchetto>/.data`), `XMPBENCH_RUNS_DIR` (predefinita `<pacchetto>/runs`) e `XMPWRITER_PATH` (predefinita: `xmpwriter` accanto all'eseguibile corrente). `.data/` e `runs/` sono già esclusi da `.gitignore:110-111`. `fixtures/` e `measurements/` si versionano.
+
+  Nessun file è importato da altri banchi. Si copiano, dichiarandolo nel commento d'intestazione: `HostFingerprint.swift`, il blocco del manifest, lo schema `MANIFEST.json` con `verifyFixtures` e gli helper dei test che leggono `RESULT.md` e cercano indirizzi e-mail.
+
+  ### Fixture (AC-1)
+
+  In `fixtures/`, versionate, con `MANIFEST.json` che riporta percorso, SHA-256 e dimensione di ogni file, ordinato per percorso:
+
+  | File | Origine | Ruolo |
+  |---|---|---|
+  | `foto.jpg`, `foto.heic` | generate una volta da `xmpbench make-fixtures`: 64×48, ImageIO, colori pieni diversi | stessa radice, formati diversi (AC-3, AC-4, AC-5) |
+  | `rosso.jpg` + `rosso.jpg.xmp` | immagine generata; sidecar scritto a mano: `xmp:Rating="2"`, `xmp:Label="Red"` in forma attributo | etichetta di terzi (AC-6, AC-7) |
+  | `ignoti.jpg` + `ignoti.jpg.xmp` | immagine generata; sidecar scritto a mano con i campi sconosciuti elencati in TASK-02 | conservazione (AC-8) e intrusioni (AC-10, AC-11) |
+  | `estraneo.jpg` + `estraneo.jpg.xmp` | immagine generata; sidecar scritto a mano con `<xmp:Label>Reject</xmp:Label>` in forma **elemento** e `xmp:Rating` 3 | lettura di uno scarto non scritto dal banco (AC-7) |
+  | `rotto.jpg` + `rotto.jpg.xmp` | immagine generata; sidecar troncato a metà di `rdf:Description` | sidecar malformato (AC-9) |
+
+  La sonda di baseline ha verificato che la codifica HEIC con ImageIO è deterministica: due generazioni danno lo stesso SHA-256.
+
+  ### Pacchetto XMP senza librerie di terzi (NFR-S8)
+
+  `XMPPacket` usa `XMLDocument` di Foundation con `.nodePreserveAll`. La sonda di baseline mostra che conserva proprietà, strutture, commenti e `<?xpacket?>`, ma ha due difetti di forma:
+
+  - **aggiunge** `<?xml version="1.0"?>` in testa;
+  - **perde** il riempimento di spazi fra `</x:xmpmeta>` e `<?xpacket end?>`.
+
+  Il serializzatore del banco li corregge sui soli bordi del pacchetto:
+
+  - toglie la dichiarazione XML se il sorgente non l'aveva;
+  - reinserisce, prima di `<?xpacket end`, il riempimento originale letto dal sorgente.
+
+  Il resto del testo viene da `XMLDocument`, e ciò che ne esce davvero è misurato da AC-8.
+
+  Regole di modifica, valide per ogni scrittura:
+
+  - il banco tocca **solo** `xmp:Rating`, `xmp:Label` e il proprio campo privato `imgsurfer:LabelBeforeReject`. Non aggiorna `xmp:MetadataDate`, `xmp:CreatorTool` o altri campi;
+  - una proprietà presente si modifica **nella forma in cui si trova**, attributo o elemento;
+  - una proprietà assente si aggiunge come attributo sul primo `rdf:Description` che dichiara il namespace `xmp`, altrimenti sul primo `rdf:Description`, aggiungendo la dichiarazione;
+  - un sidecar assente nasce da un modello minimo: `<?xpacket begin?>`, `x:xmpmeta`, `rdf:RDF`, un `rdf:Description rdf:about=""` con `xmp:Rating`, 2 KB di riempimento e `<?xpacket end="w"?>`;
+  - il rating scritto va da 0 a 5. Il banco non scrive mai `-1`.
+
+  ### Giudizio e scarto (AC-5, AC-6, AC-7)
+
+  - **Lettura.** È «da scartare» se e solo se il valore di `xmp:Label`, attributo o elemento, è **esattamente** `Reject`. Il confronto distingue maiuscole e minuscole e non toglie spazi. `reject`, ` Reject`, `Rifiuta`, vuoto e assente valgono «non scartata». Il rating è l'intero di `xmp:Rating`, oppure assente.
+  - **Marcare lo scarto.** Se `xmp:Label` esiste ed è diverso da `Reject`, il suo valore va in `imgsurfer:LabelBeforeReject`. Poi `xmp:Label` diventa `Reject`, e `xmp:Rating` non si tocca.
+  - **Togliere lo scarto.**
+    - Se `xmp:Label` è `Reject`: con `LabelBeforeReject` presente, l'etichetta torna a quel valore e il campo privato si rimuove; altrimenti si rimuove `xmp:Label`.
+    - Se `xmp:Label` non è `Reject`, perché qualcuno l'ha già cambiata, l'etichetta resta com'è e si rimuove solo un `LabelBeforeReject` residuo.
+  - **Namespace privato del banco:** `xmlns:imgsurfer="http://example.com/ns/image-surfer-spike/1.0/"`. È un dominio riservato, e quindi dichiaratamente un segnaposto: il namespace del prodotto si decide con il pacchetto `Sidecar`.
+
+  ### Nome del sidecar (AC-3, AC-4)
+
+  Il sidecar di un'immagine è `<percorso completo dell'immagine>.xmp`. Si costruisce per concatenazione di stringa, **non** con `appendingPathExtension` su una radice. `foto.jpg` ha `foto.jpg.xmp`, `foto.heic` ha `foto.heic.xmp`. La forma `foto.xmp` serve solo come oracolo negativo.
+
+  ### Protocollo di scrittura
+
+  `SidecarWriter.write(change:image:knownDigest:strategy:stateDirectory:hooks:)`. `knownDigest` è lo SHA-256 della versione che il chiamante ha letto quando ha deciso il giudizio, oppure `nil` se il sidecar non esisteva.
+
+  1. **Lettura iniziale**, fuori dal coordinamento. Un sidecar malformato produce l'esito `malformato`, con il motivo, e il protocollo finisce: niente coordinamento, niente copia, niente file temporanei (AC-9).
+  2. Gancio **P1 `prima-del-controllo`**.
+  3. `NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: sidecar, options: .forReplacing)`. Dentro il blocco:
+     1. **Controllo della versione.** Si rilegge il sidecar e se ne calcola il digest osservato.
+       - Se coincide con `knownDigest`, si procede.
+       - Se non coincide, si confrontano i soli campi del giudizio (`xmp:Rating`, `xmp:Label`, `imgsurfer:LabelBeforeReject`) fra la versione nota e quella osservata. Se sono uguali, l'esito sarà **`ribasato`**: la modifica si applica sopra la versione osservata, senza conflitto. Se sono diversi, l'esito è **`conflitto-al-controllo`**: nessuna scrittura, uscita dal blocco.
+       - Una versione osservata malformata dà `malformato`, senza scrittura.
+     2. **Conservazione temporanea della versione precedente.** I byte osservati si copiano, con `fsync`, in `<stateDirectory>/precedenti/<nome-sidecar>.<writeId>`. La copia sta **fuori** dalla cartella delle immagini.
+     3. Gancio **P2 `fra-controllo-e-sostituzione`**.
+     4. Si scrivono i nuovi byte in `.<nome-sidecar>.tmp-<writeId>`, nella stessa cartella, con `O_EXCL` e `fsync`.
+     5. **Sostituzione**, secondo la strategia:
+       - `rename`, il protocollo come lo scrive ADR-013: `rename(2)` del temporaneo sul sidecar;
+       - `swap`, la variante candidata: `renamex_np(tmp, sidecar, RENAME_SWAP)`. Se il sidecar non esisteva, `renamex_np(..., RENAME_EXCL)`, e un `EEXIST` è un'interferenza. Subito dopo si confronta il digest del file uscito, ora al percorso temporaneo, con il digest osservato. Se differisce, l'esito è **`interferenza-alla-sostituzione`**, e il file uscito si sposta in `<stateDirectory>/intrusi/`, intatto. Se coincide, il file uscito si rimuove.
+     6. Gancio **P3 `fra-sostituzione-e-verifica`**.
+     7. **Verifica dopo la sostituzione.** Si rilegge il sidecar: se il digest differisce da quello scritto, l'esito è **`interferenza-alla-verifica`**.
+  4. Uscita dal blocco coordinato, poi gancio **P4 `dopo-la-verifica`**.
+  5. Con esito pulito (`scritto` o `ribasato`) la copia della versione precedente si **elimina**: è temporanea. Con ogni altro esito resta, e un conflitto è sempre **dichiarato**, mai risolto in silenzio.
+
+  Il risultato `WriteRecord` riporta: esito, motivo, digest noto, osservato, scritto e del file uscito; percorso della copia precedente; `writeId`; strategia; istanti di ingresso nel blocco coordinato e di rilascio.
+
+  ### Scrittore simulato (AC-2)
+
+  `xmpwriter --target <sidecar> --mode coordinata|non-coordinata --content conserva|cieco --mark <id> [--hold-ms N]`
+
+  - **`conserva`**: rilegge il sidecar, aggiunge `simw:Mark="<id>"` (namespace `http://example.com/ns/scrittore-simulato/1.0/`) e conserva tutto il resto, con il serializzatore di `XMPKit`.
+  - **`cieco`**: scrive un pacchetto fisso con `xmp:Rating="5"`, `xmp:Label="Green"` e `simw:Mark`, senza leggere nulla.
+  - **`coordinata`**: lettura e scrittura avvengono dentro **un solo** `coordinate(writingItemAt:options: .forReplacing)`, che con `--hold-ms` si trattiene. **`non-coordinata`**: nessun coordinatore.
+  - In entrambe le modalità la scrittura è temporaneo più `rename(2)`.
+  - Il processo stampa `PRONTO` e svuota lo stdout subito prima di chiedere il coordinamento, o di scrivere. All'uscita stampa una riga JSON con `mode`, `content`, `mark`, `pid`, `startedAt`, `readyAt`, `enteredAt`, `wroteAt` e `writtenSha256`; gli istanti sono secondi dall'epoca, letti con `Date()`.
+  - Il commento d'intestazione e l'uso dichiarano che è generico e **non** imita alcuno strumento reale.
+
+  La sonda di baseline ha mostrato che fra due processi da riga di comando il secondo coordinato attende il rilascio (1,869 s su 2 s di trattenuta), e che uno non coordinato entra subito e viene poi sovrascritto in silenzio.
+
+  ### Prove di andata e ritorno (AC-3…AC-9)
+
+  `xmpbench roundtrip` lavora su una copia nuova delle fixture per ogni ripetizione, sotto `.data/lavoro/<measurementId>/`:
+
+  | Prova | AC | Ripetizioni | Oracoli |
+  |---|---|---|---|
+  | `R01-nome` | AC-3 | 5 | rating 3 su `foto.jpg`: esiste `foto.jpg.xmp`, non esiste `foto.xmp`, `foto.jpg` ha lo SHA-256 del manifest, la rilettura dà 3 |
+  | `R02-stessa-radice` | AC-4 | 5 | rating 2 su `foto.jpg` e 4 su `foto.heic`: due sidecar con digest diversi, la rilettura dà 2 e 4, nessun `foto.xmp`, immagini invariate |
+  | `R03-scarto-indipendente` | AC-5 | 5 | rating 1, poi scarto: `Label=Reject`, `Rating=1`; tolto lo scarto: `Label` assente, `Rating=1` |
+  | `R04-etichetta-di-terzi` | AC-6 | 5 | su `rosso.jpg` lo scarto è un **processo figlio** `xmpbench judge`, che termina; la rimozione è un secondo processo figlio, con un pid diverso. Dopo il primo: `Label=Reject`, `LabelBeforeReject=Red`. Dopo il secondo: `Label=Red`, campo privato assente, `Rating=2` |
+  | `R05-lettura-esterna` | AC-7 | 5 | lettura di `estraneo.jpg.xmp` (scartata), `rosso.jpg.xmp` (non scartata) e di sette varianti costruite come byte da un modello che **non** passa dallo scrittore del banco: `Reject` attributo, `Reject` elemento, `reject`, ` Reject`, `Rifiuta`, vuoto, assente |
+  | `R06-campi-sconosciuti` | AC-8 | 20 prove | 20 riscritture consecutive del rating (1, 2, 3, 4, 5, 1, …) su `ignoti.jpg.xmp`; dopo ognuna, l'inventario dei campi sconosciuti si confronta con l'originale |
+  | `R07-malformato` | AC-9 | 5 | rating 3 su `rotto.jpg`: esito `malformato` con il motivo; `rotto.jpg.xmp` ha lo SHA-256 del manifest; nessun temporaneo e nessuna copia nella cartella; `rotto.jpg` invariato |
+
+  **Inventario dei campi sconosciuti.** `UnknownFields.inventory(_:)` restituisce, per chiave, la forma canonica (`XMLNode.canonicalXMLStringPreservingComments(true)`) di ogni elemento che il banco non possiede:
+
+  - ogni attributo e ogni elemento figlio di ogni `rdf:Description`, esclusi `xmp:Rating`, `xmp:Label` e `imgsurfer:*`;
+  - `x:xmptk`;
+  - ciascun commento;
+  - l'istruzione `xpacket` di inizio e quella di fine;
+  - il riempimento, cioè la sua lunghezza;
+  - l'assenza della dichiarazione XML.
+
+  Un campo è «sopravvissuto invariato» quando la forma canonica coincide.
+
+  ### Intrusioni nella finestra di scrittura (AC-10, AC-11)
+
+  `xmpbench interference` esegue una **cella** per ogni combinazione: modalità (2) × punto (4) × strategia (2) × contenuto (2), cioè 32 celle da 20 ripetizioni.
+
+  **Preparazione di ogni ripetizione.** Una cartella nuova con `ignoti.jpg` e `ignoti.jpg.xmp`. Il banco legge il sidecar, cioè la versione nota, e chiede il rating 4.
+
+  **Lancio dell'intruso.** Al gancio del punto della cella, il banco avvia `xmpwriter` con `--mark <cella>#<ripetizione>`. Poi:
+
+  - in modalità `non-coordinata`, e in modalità `coordinata` ai punti P1 e P4, attende l'uscita dell'intruso (timeout 10 s);
+  - in modalità `coordinata` ai punti P2 e P3 legge `PRONTO`, attende 200 ms (`--grace-ms`) e prosegue **senza** attendere l'uscita, che avverrebbe solo dopo il rilascio. Attenderla sarebbe uno stallo.
+
+  **Dopo l'uscita dell'intruso, per ogni ripetizione si registrano:**
+
+  - l'esito del banco;
+  - la riga JSON dell'intruso;
+  - `coordinationWaitObserved`, che vale `enteredAt ≥ releasedAt`: solo modalità coordinata, P2 e P3;
+  - il valore del banco presente nel sidecar finale (rating 4);
+  - il marchio dell'intruso presente nel sidecar finale;
+  - `conflictDeclared`, cioè esito diverso da `scritto` e `ribasato`;
+  - `silentLoss`, cioè un valore assente dal sidecar finale con nessun conflitto dichiarato;
+  - **versione precedente recuperata integralmente**: se la copia esiste, il banco la copia in `<ripetizione>/recuperato.xmp` e confronta lo SHA-256 del recupero con il digest osservato al controllo;
+  - `nextAccessDetected`: un nuovo controllo della versione, eseguito dopo l'uscita dell'intruso, confronta il digest su disco con quello scritto dal banco.
+
+  **Classificazione del rilevamento**, colonne di AC-11:
+
+  - `rilevata-al-controllo`: esito `ribasato` o `conflitto-al-controllo`;
+  - `rilevata-alla-sostituzione`;
+  - `rilevata-alla-verifica`;
+  - `non-rilevata`: esito `scritto`.
+
+  AC-11 chiede in particolare la **verifica dopo la sostituzione**. Le colonne separate mostrano quale livello rileva, invece di attribuire tutto alla verifica.
+
+  **Attese dichiarate prima della misura**, che la misura conferma o smentisce:
+
+  - `rename` non rileva P2, perché la sostituzione cancella la scrittura dell'intruso e la verifica rilegge proprio ciò che il banco ha scritto. `swap` lo rileva;
+  - P4 non è mai rilevabile dalla scrittura stessa, solo all'accesso successivo;
+  - un intruso coordinato `cieco` sovrascrive il valore del banco dopo il rilascio: non è un difetto di concorrenza, ma la politica di contenuto dell'altro strumento.
+
+  ### Regola dell'esito su ADR-013 (AC-13), dichiarata prima della misura
+
+  `Adr013Rule.decide(_:)` è una funzione pura sulla misura.
+
+  **Requisiti di base.**
+
+  - (a) tutte le prove `R01…R07` riuscite in ogni ripetizione;
+  - (b) ogni campo sconosciuto sopravvissuto in 20 prove su 20.
+
+  **Requisiti di protocollo per una strategia S.**
+
+  - (c) **non coordinato**, P1, P2 e P3, contenuti `conserva` e `cieco`: rilevata in 20 su 20 da un livello qualunque, e 0 `silentLoss`;
+  - (d) **coordinato**, contenuto `conserva`, tutti i punti: 0 conflitti dichiarati, 0 valori persi, e `coordinationWaitObserved` in 20 su 20 a P2 e P3;
+  - (e) P4 in entrambe le modalità, e il coordinato `cieco`: `nextAccessDetected` in 20 su 20 ovunque il sidecar finale differisca da quello scritto.
+
+  **Esiti**, valutati in quest'ordine, così che la regola sia totale:
+
+  1. **non supportabile nella forma promessa**: né `rename` né `swap` soddisfano (c) a P2 oppure a P3. Il contratto ridotto dichiara le finestre in cui una scrittura non coordinata può andare persa senza avviso;
+  2. **confermato**: a, b, c, d ed e sono soddisfatti con `rename`, cioè con il protocollo come è scritto;
+  3. **emendato**: ogni altro caso. Per esempio `rename` fallisce (c) e `swap` lo soddisfa, oppure fallisce un requisito fra a, b, d ed e. Il testo di sostituzione nomina ciascun requisito fallito e la correzione misurata, se esiste.
+
+  La regola restituisce anche l'elenco dei motivi, che `RESULT.md` riporta. P4 e il coordinato `cieco` non sono interferenze concorrenti nella finestra: sono scritture successive. Pesano sull'esito solo attraverso (e), cioè il contratto «rilevato all'accesso successivo».
+
+  ### Misura e uscita a terminale
+
+  - `xmpbench run-all [--repetitions 20]` esegue `roundtrip` e le 32 celle, scrive `runs/xmp-roundtrip-<AAAAMMGGThhmmssZ>-<8 esadecimali>.json` e stampa `ESITO ADR-013 <esito>`.
+  - Il JSON contiene: `measurementId`, host, digest di `fixtures/MANIFEST.json`, ripetizioni, grazia, inizio, durata, prove, campi sconosciuti, celle e decisione con i motivi.
+  - Il JSON di riferimento si copia **a mano** in `measurements/`: è l'unica misura versionata.
+  - Righe di terminale, una per evento:
+    - `PROVA <id> #<n> esito=ok|fallita <oracoli>`;
+    - `CAMPO <chiave> prove=<n> invariato=<n>`;
+    - `MALFORMATO <file> motivo="<testo>" riscritto=no invariato=si`;
+    - `INTERFERENZA <modalità> <punto> <strategia> <contenuto> #<n> esito=<esito> rilevata=<livello|no> perdita-silenziosa=si|no precedente=recuperata|non-recuperata|assente accesso-successivo=si|no`;
+    - `GIUDIZIO` e `LETTURA` per i sottocomandi singoli.
+
+  ### Limiti dichiarati, che `RESULT.md` deve riportare
+
+  1. Nessuno strumento reale. L'interoperabilità con Bridge, Lightroom, darktable e digiKam, cioè la lettura di `foto.jpg.xmp` e di `Reject`, resta **non misurata** (AC-12).
+  2. Un solo volume APFS interno. Coordinamento e `RENAME_SWAP` non sono misurati su ExFAT, SMB o cartelle sincronizzate, dove `RENAME_SWAP` può non essere disponibile.
+  3. Gli intrusi entrano in punti forzati da ganci, non con una temporizzazione libera. Una scrittura in corso **durante** una chiamata di sistema non è provata.
+  4. Lo scrittore simulato scrive solo con temporaneo più `rename(2)`. La scrittura sul posto non è misurata.
+  5. Il banco non registra un `NSFilePresenter`: usa il coordinatore senza presentatore.
+  6. La sopravvivenza di `imgsurfer:LabelBeforeReject` è misurata solo verso lo scrittore del banco e verso lo scrittore simulato `conserva`, non verso strumenti reali.
+  7. Lo stato di sincronizzazione e `DurableState` non esistono nel banco: il valore del banco si confronta con ciò che il banco sa di aver chiesto.
+  8. La serializzazione è quella di `XMLDocument`, con le due correzioni di bordo. La forma byte per byte delle parti conservate non è promessa: AC-8 misura la forma canonica.
+
+  ---
+
+  ### Decisioni architetturali
+
+  `archetipo wiki search --type decision` restituisce quattro pagine, nessuna su ADR-013:
+
+  - `decisions/file-identity-primitives` (ADR-011);
+  - `decisions/volume-class-observation` (ADR-012);
+  - `decisions/recoverable-file-batches` (ADR-007);
+  - `decisions/work-admission-budget` (ADR-009).
+
+  Supera la soglia ADR **una** decisione, che il piano registra in una pagina nuova.
+
+  **Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato — `decisions/xmp-sidecar-write-protocol` (ADR-013).**
+
+  - **Contesto.**
+    - ADR-013 è l'ultimo ADR provvisorio di ADR-015.
+    - La revisione 1.4 del PRD ha deciso, senza misurarli, il nome `foto.jpg.xmp` e lo scarto come `xmp:Label = Reject`, ma non dove si conservi l'etichetta di terzi sostituita.
+    - La scelta tocca il **modello di dati persistente**, cioè ciò che l'app scrive nei file dell'utente, e la **semantica di consistenza e di fallimento** verso processi che l'app non controlla.
+  - **Opzioni scelte dal piano.**
+    - **(1) Etichetta precedente nel sidecar stesso**, in un campo privato (`imgsurfer:LabelBeforeReject`). Sopravvive alla fine del processo (AC-6), alla perdita della cache e al cambio di Mac, e mantiene la cartella autosufficiente, che è il differenziatore del PRD.
+    - **(2) Controllo della versione al livello dei campi del giudizio.** Un cambiamento di campi non posseduti si ribasa, e solo un cambiamento di `Rating`, `Label` o del campo privato è un conflitto. Senza questa regola ogni scrittura coordinata e legittima di un altro strumento produrrebbe un conflitto, e AC-10 sarebbe falso per costruzione.
+    - **(3) Esito del protocollo: lo decide la misura**, con la regola `Adr013Rule.decide` dichiarata sopra e due strategie di sostituzione, `rename` e `swap`.
+  - **Alternative valutate.**
+    - **(a) Etichetta precedente in `DurableState`.** Regge la fine del processo, ma non la disinstallazione né il cambio di Mac, e il banco dovrebbe simulare un archivio che non prova. Scartata.
+    - **(b) Nessuna conservazione: togliere lo scarto rimuove l'etichetta.** Contraddice ADR-013 e AC-6. Scartata.
+    - **(c) Controllo della versione sull'intero file**, conflitto a ogni differenza. È la lettura più letterale di ADR-013, ma dichiara conflitti verso scrittori cooperanti che hanno toccato solo i propri campi. Scartata come regola; la misura riporta comunque in colonna i ribasamenti.
+    - **(d) Solo `rename`.** È il protocollo scritto, e il cancello lo misura così com'è. `swap` è misurato accanto perché, se `rename` non rileva P2, l'emendamento abbia un'alternativa misurata e non soltanto ipotizzata.
+  - **Conseguenze.**
+    - Il pacchetto `Sidecar` erediterà un protocollo misurato, l'elenco dei punti della finestra coperti e il contratto verso l'utente.
+    - Se vince `swap`, il protocollo dipende da APFS, e i volumi senza `RENAME_SWAP` vanno dichiarati con il contratto ridotto. Questo cancello non misura altre classi.
+    - Il campo privato può andare perso se un altro strumento riscrive il sidecar senza conservare i campi sconosciuti. In quel caso togliere lo scarto rimuove l'etichetta, ed è un caso da dichiarare.
+  - **Intento di verifica.**
+    - `RESULT.md` § *Scarto ed etichetta*, § *Scrittore coordinato*, § *Scrittore non coordinato* ed § *Esito su ADR-013*;
+    - la misura versionata;
+    - `Adr013RuleTests` e `ResultTraceabilityTests`.
+
+  **Non superano la soglia ADR** e restano qui, perché sono materiale reversibile del banco:
+
+  - `XMLDocument` con le due correzioni di bordo;
+  - il namespace segnaposto su `example.com`;
+  - la copia della versione precedente in `.data/` invece che accanto all'immagine;
+  - 20 ripetizioni e 200 ms di grazia;
+  - i nomi degli eseguibili.
+
+  ---
+
+  ## Baseline
+
+  Misurata il 2026-12-01 sotto `/Users/gia/iMAGE_Surfer`, alla revisione `703b2bb`. È anche `data.workdir`, perché i worktree sono disabilitati. `Spikes/03-xmp-roundtrip/` non esiste ancora.
+
+  | Controllo | Risultato prima dell'implementazione | Conseguenza sulla pianificazione |
+  |---|---|---|
+  | `swift --version` | **Verde:** Swift 6.4.2, `arm64-apple-macosx27.2.0` | modalità Swift 6 disponibile |
+  | `swift format --version` | **Verde:** `6.4.4` | il controllo di stile è `swift format lint --strict` |
+  | `swift format lint --strict --recursive Spikes/02-fsevents-identity/Package.swift Spikes/02-fsevents-identity/Sources Spikes/02-fsevents-identity/Tests` | **Verde:** stato 0 | stessa soglia zero su ogni file Swift creato |
+  | `swift build --package-path Spikes/02-fsevents-identity` | **Verde:** `Build complete!` (5,82 s) con i soli Command Line Tools | il modello di manifest copiato compila. Spike 01, 02 e 04 non si toccano: il cancello finale verifica che il loro diff da `703b2bb` sia vuoto, invece di rieseguirne le suite |
+  | `swift test --package-path Spikes/03-xmp-roundtrip` | **Non eseguibile:** il percorso non esiste | diventa eseguibile dopo TASK-02 |
+  | `xcode-select -p`; `which swiftlint` | `/Library/Developer/CommandLineTools`: `xcodebuild` esiste ma non è utilizzabile. `swiftlint` assente | nessun task usa `xcodebuild` o `swiftlint` |
+  | `git check-ignore -v Spikes/03-xmp-roundtrip/.data/x Spikes/03-xmp-roundtrip/runs/x` | **Verde:** `.gitignore:110` e `.gitignore:111`. `fixtures/` non è ignorato (stato 1) | nessuna modifica a `.gitignore` |
+  | Sonda di coordinamento: due processi `swiftc`, nello scratchpad | Il secondo processo coordinato entra dopo **1,869 s** su 2 s di trattenuta del primo. Uno scrittore **non** coordinato scrive subito, e il primo lo sovrascrive senza accorgersene | il coordinamento fra processi da riga di comando funziona, quindi AC-2 e AC-10 sono misurabili; il pericolo di AC-11 è reale |
+  | Sonda `XMLDocument(.nodePreserveAll)` | Proprietà sconosciute, `rdf:Bag`, struttura `parseType="Resource"`, commenti e `<?xpacket?>` conservati. **Aggiunta** di `<?xml version="1.0"?>`; **perso** il riempimento prima di `<?xpacket end?>`. Un XML malformato dà `Line 1: Namespace prefix x on xmpmeta is not defined` | due correzioni di bordo nel serializzatore; il motivo di AC-9 è il `localizedDescription` dell'errore |
+  | Sonda `renamex_np(..., RENAME_SWAP)` su APFS interno | rc 0: il bersaglio contiene il nuovo, il temporaneo il vecchio | la strategia `swap` è realizzabile |
+  | Sonda ImageIO HEIC e JPEG | `foto.heic` (504 B) e `foto.jpg` (822 B); due generazioni HEIC con lo stesso SHA-256 | fixture HEIC generabili e stabili |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap` | **Verde:** `ok: true`, 9 pagine. 4 avvisi `WIKI_EVIDENCE_CHANGED` su `architecture/context-map`, `engineering/code-map`, `operations/development` e `overview` | gli avvisi sono preesistenti; quelle quattro pagine sono comunque in `update` e vengono reimpostate |
+  | `archetipo wiki status` | `references/prd` è `generated`, le altre otto `reviewed` o `evidence-changed` | `reset` su `references/prd` è innocuo ma resta il primo passo del suo task |
+  | `diff` fra il corpo di `docs/wiki/references/prd.md` e `git show 703b2bb^:docs/PRD.md` senza le righe `archetipo:prd` | **0 righe**: il corpo è il PRD 1.3 meno i 9 marcatori | la rigenerazione è meccanica e verificabile con lo stesso `diff` contro `docs/PRD.md` |
+
+  Prerequisiti d'ambiente: nessuno oltre ai Command Line Tools. Niente `sudo`, niente volumi esterni, niente servizi. La misura completa gira sul disco interno.
+
+  ---
+
+  ## Mappa delle evidenze di accettazione
+
+  | Criterio | Stato di partenza / fixture | Livello di test | Oracolo osservabile | Task |
+  |---|---|---|---|---|
+  | AC-1 | `fixtures/` con 6 immagini, 4 sidecar e `MANIFEST.json` | unità e binario | `FixtureTests`: ogni file del manifest ha SHA-256 e dimensione dichiarati, e un byte alterato fa fallire `verifyFixtures` nominando il file. `xmpbench verify-fixtures` esce con 0. `git ls-files` elenca le fixture | TASK-02, TASK-15 |
+  | AC-2 | sidecar copiato in una cartella temporanea | integrazione sul binario `xmpwriter` | `XmpwriterIntegrationTests`: con un processo `xmpwriter --mode coordinata --hold-ms 1500` attivo, un secondo `coordinata` ha `enteredAt − readyAt ≥ 1,2 s`, e un `non-coordinata` scrive con `wroteAt` anteriore alla fine della trattenuta. Il marchio `simw:Mark` è nel file | TASK-05 |
+  | AC-3 | `foto.jpg` senza sidecar | unità, binario e misura | `R01-nome` 5/5: `foto.jpg.xmp` esiste, `foto.xmp` no, SHA-256 di `foto.jpg` uguale al manifest. Riga in § *Nome del sidecar* | TASK-04, TASK-06, TASK-08, TASK-09 |
+  | AC-4 | `foto.jpg` e `foto.heic` | binario e misura | `R02-stessa-radice` 5/5: due sidecar con digest diversi, rilettura 2 e 4 | TASK-04, TASK-06, TASK-08, TASK-09 |
+  | AC-5 | `foto.jpg` con rating 1 | unità e misura | `JudgmentTests` e `R03` 5/5: dopo lo scarto `Label=Reject` e `Rating=1`; dopo la rimozione `Label` assente e `Rating=1` | TASK-03, TASK-06, TASK-09 |
+  | AC-6 | `rosso.jpg.xmp` (`Label=Red`) | unità e due processi figli | `R04` 5/5, con due pid diversi: `Reject` dopo il primo, `Red` dopo il secondo | TASK-03, TASK-06, TASK-09 |
+  | AC-7 | `estraneo.jpg.xmp` e sette varianti non scritte dal banco | unità e misura | `JudgmentTests` (tabella delle varianti) e `R05` 5/5: scartata solo con `Reject` esatto | TASK-03, TASK-06, TASK-09 |
+  | AC-8 | `ignoti.jpg.xmp` | unità e misura | `UnknownFieldsTests`: inventario atteso, chiavi esatte. `R06`: per chiave, prove 20 e riuscite *n*. Tabella § *Campi sconosciuti* uguale al JSON | TASK-03, TASK-06, TASK-08, TASK-09 |
+  | AC-9 | `rotto.jpg.xmp` | unità, binario e misura | `R07` 5/5: esito `malformato`, motivo non vuoto, SHA-256 uguale al manifest, nessun file `.tmp-` o copia nella cartella. Riga `MALFORMATO … riscritto=no invariato=si` a terminale | TASK-04, TASK-06, TASK-08 |
+  | AC-10 | `ignoti.jpg.xmp`, intruso `coordinata` | integrazione e misura | celle coordinate: conteggi «nessun valore perso e nessun conflitto» e «altrimenti» per punto, strategia e contenuto, con `coordinationWaitObserved`. Tabella § *Scrittore coordinato* uguale al JSON | TASK-04, TASK-06, TASK-07, TASK-08, TASK-09 |
+  | AC-11 | `ignoti.jpg.xmp`, intruso `non-coordinata` | unità con ganci in processo, integrazione e misura | `WriteProtocolTests`: controllo negativo, perché P2 con `rename` dà `scritto` e il marchio è perso, mentre con `swap` dà `interferenza-alla-sostituzione`. Tabella § *Scrittore non coordinato* con rilevate al controllo, alla sostituzione e alla verifica, non rilevate, perdite silenziose, recuperate integralmente e accesso successivo, per i quattro punti | TASK-04, TASK-06, TASK-07, TASK-08, TASK-09 |
+  | AC-12 | — | documento | `ResultTraceabilityTests`: § *Interoperabilità non misurata* contiene la frase fissa con Bridge, Lightroom, darktable e digiKam, e nessuna riga presenta lo scrittore simulato come imitazione | TASK-08, TASK-09 |
+  | AC-13 | misura versionata | unità e documento | `Adr013RuleTests` copre i tre esiti con misure sintetiche. `ResultTraceabilityTests`: la riga `ADR-013: **<esito>**` è uguale a `Adr013Rule.decide(json)` ed è seguita dal testo di sostituzione o dal contratto ridotto | TASK-06, TASK-08, TASK-09 |
+
+  ---
+
+  ## Strategia di test
+
+  Il banco è uno strumento di misura: i test dimostrano che **può** osservare un fallimento, non solo che produce numeri.
+
+  - **Unità**, senza processi:
+    - pacchetto XMP, con le due correzioni di bordo;
+    - giudizio e tabella delle varianti di AC-7;
+    - inventario dei campi sconosciuti;
+    - nome del sidecar;
+    - protocollo con ganci **in processo**: l'intruso è una scrittura diretta su disco eseguita dal gancio, ed è il controllo negativo;
+    - `Adr013Rule` su misure sintetiche, un caso per esito.
+  - **Integrazione sui binari reali**, `xmpbench` e `xmpwriter` costruiti da `swift test`:
+    - attesa del coordinamento fra due processi;
+    - `judge` e `read`;
+    - processi distinti per AC-6;
+    - `interference` con 2 ripetizioni su celle scelte;
+    - `run-all --repetitions 2` in directory temporanee, mai in `runs/` o `measurements/` reali.
+  - **Tracciabilità** di `RESULT.md` verso la misura versionata, in entrambe le direzioni, con controlli negativi su copie alterate in memoria e la ricerca di indirizzi e-mail nei documenti pubblicati, come nei banchi n°2 e n°4.
+  - **Stile**: `swift format lint --strict` a stato 0 su ogni file Swift del pacchetto, e nessun avviso del compilatore.
+
+  ### Rinuncia ai test end-to-end di browser
+
+  **Motivo:** la spec non ha interfaccia. Il percorso di *Dimostra* è un terminale e un documento: il revisore esegue `xmpbench` e legge `RESULT.md`. Nessun confine di rotta, autenticazione o navigazione.
+
+  **Livello usato al posto:** integrazione sui binari reali (`XmpbenchIntegrationTests`, `XmpwriterIntegrationTests`) più `ResultTraceabilityTests`. *Dimostra* non è un flusso da filmare: `archetipo-review` può riprodurlo da terminale con i comandi di `PROCEDURE.md`.
+
+  ---
+
+  ## Impatto sulla Wiki
+
+  ```yaml
+  wiki_impact:
+    read: [decisions/recoverable-file-batches, decisions/file-identity-primitives]
+    update: [references/prd, overview, engineering/code-map, operations/development, architecture/context-map]
+    create: [decisions/xmp-sidecar-write-protocol]
+  ```
+
+  `archetipo wiki affected` è stato eseguito sui percorsi attesi:
+
+  - `Spikes/03-xmp-roundtrip/Package.swift`, `RESULT.md`, `PROCEDURE.md`, `README.md`;
+  - `Sources/XMPKit/WriteProtocol.swift`, `Sources/xmpwriter/main.swift`;
+  - `Tests/XMPKitTests/ResultTraceabilityTests.swift`;
+  - `fixtures/MANIFEST.json`.
+
+  Ha restituito **un solo candidato**, `architecture/context-map`, perché è l'unica pagina che cita `.` fra le sorgenti. La domanda applicata a ogni pagina è **«questa spec fa qualcosa che questa pagina afferma?»**. Una riga di motivazione per pagina:
+
+  - **`references/prd`** — la pagina dice «Versione conservata: 1.3» e ricopia il PRD 1.3, mentre `docs/PRD.md` è alla 1.4 dal commit `703b2bb`. Il suo `description` parla solo delle «tre revisioni architetturali esterne». La rigenerazione è chiesta esplicitamente dall'utente e dalla sezione *Contesto Wiki* della spec. → **update** (TASK-01).
+  - **`architecture/context-map`** (candidato di `affected`) — tre affermazioni decadono:
+    - il `description` e § *Incertezze* dicono «resta provvisorio il solo ADR-013»;
+    - l'area prevista *Sidecar* ha evidenza «nessuna»;
+    - l'ultima voce di *Incertezze* elenca «convenzione di nome del sidecar, rappresentazione dello scarto» fra gli assunti da validare, mentre la 1.4 li ha decisi e il cancello ne prova il ciclo di scrittura e lettura.
+
+    → **update** (TASK-14).
+  - **`overview`** — tre affermazioni decadono:
+    - § *Stack* dice «Tutti e tre» i pacchetti, e la riga *Coordinamento tra processi* dice «assente»;
+    - § *Ambito* descrive il cancello 3 come «round-trip XMP con strumenti reali», già falso dalla 1.4;
+    - § *Ambito* dice «Resta aperto il solo cancello n°3, e con lui ADR-013».
+
+    Inoltre `sources` non cita il nuovo banco. → **update** (TASK-11).
+  - **`engineering/code-map`** — dice «tre banchi» nel `description`, nella nota della voce `coverage` `Spikes` e nel corpo. Sono affermazioni su un insieme di file, rese false dal quarto pacchetto. La voce `coverage` resta `kind: boundary`, `path: Spikes`, `status: excluded`: cambiano solo la nota e il testo. → **update** (TASK-12).
+  - **`operations/development`** — tre affermazioni decadono:
+    - la riga 3 della tabella dei cancelli dice «Round-trip XMP con Bridge, Lightroom, darktable, digiKam», già falso dalla 1.4, e non è chiusa;
+    - «Le suite reali del repository sono tre»;
+    - fra i vincoli, «aggiornamento del pannello metadati: resta subordinato al cancello n°3, ancora aperto». Il cancello n°3 **non** misura il pannello metadati, quindi la frase va corretta, non solo aggiornata.
+
+    Si aggiungono toolchain, comandi e materiale versionato del banco. → **update** (TASK-13).
+  - **`decisions/xmp-sidecar-write-protocol`** — non esiste, e la ricerca per tipo `decision` non trova un ID stabile da riusare. La decisione supera la soglia ADR (modello di dati persistente, semantica di fallimento). → **create** (TASK-10).
+  - **`decisions/recoverable-file-batches`** — afferma che il lotto di prova usa il sidecar `<radice>.xmp` e che altre convenzioni non sono misurate. Resta vero: è un limite della misura del cancello n°4, che questo cancello non riapre. → **read**.
+  - **`decisions/file-identity-primitives`** — la sua matrice parla di sidecar «accanto all'immagine» e non dipende dalla convenzione di nome. Nessuna sua affermazione decade. → **read**.
+  - **`decisions/volume-class-observation`** e **`decisions/work-admission-budget`** — non parlano di sidecar né di coordinamento, e questa spec non tocca eventi, identità o memoria. → nessun impatto.
+
+  Ogni ID in `update` e `create` ha un task dedicato che ne nomina l'ID canonico: TASK-01 e da TASK-10 a TASK-14. I cinque task di aggiornamento hanno come **primo passo** `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset <page-id>`, e fra i criteri di completamento pretendono `state: generated` in `archetipo wiki status`. Non si modifica a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+  **Incoerenze residue del PRD 1.4, osservate in pianificazione.** Due frasi contraddicono la revisione 1.4:
+
+  - § *Nuove Direzioni Scoperte*, «con un round-trip su strumenti reali, **incluso uno che non si coordina**»;
+  - NFR-I9, «obiettivo verificato da test di round-trip reali (cancello n°3)».
+
+  Il piano non modifica il PRD. TASK-01 le conserva nella copia e le segnala nell'introduzione della pagina di riferimento, e `RESULT.md` le cita nel testo di sostituzione di ADR-013.
+
+  _Piano generato da ARchetipo Planning — 2026-12-01_
+tasks:
+  - id: TASK-01
+    title: Wiki - rigenera la pagina di riferimento references/prd dal PRD 1.4
+    type: Impl
+    status: DONE
+    body: |-
+      ## Objective
+      La pagina `references/prd` conserva il PRD **1.4** al posto dell'1.3:
+
+      - il corpo è `docs/PRD.md` senza le 9 righe `<!-- archetipo:prd … -->`, byte per byte;
+      - l'introduzione dichiara la versione 1.4 e ne riassume la revisione;
+      - la pagina torna `generated`.
+
+      Il task è indipendente dal banco e si può eseguire per primo.
+
+      ## Read
+      - `docs/wiki/references/prd.md`:
+        - il frontmatter: `description`, `sources` con `role: original`;
+        - l'introduzione fino alla riga `---` che precede `# iMAGE Surfer - Product Requirements Document`: «**Versione conservata: 1.3.**», l'elenco delle revisioni 1.1, 1.2 e 1.3, la «Nota sullo stato degli ADR» e la frase sui marcatori omessi.
+      - `docs/PRD.md`, righe 1-9: la nota «Revisione 1.4» e la versione.
+      - `docs/PRD.md`: la riga 163 («round-trip su strumenti reali, **incluso uno che non si coordina**») e NFR-I9 («obiettivo verificato da test di round-trip reali (cancello n°3)»).
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md`, § *Reserved files and references*: una pagina `type: reference` conserva il contenuto della sorgente nel corpo.
+
+      ## Change
+      - `docs/wiki/references/prd.md`: frontmatter `description`, introduzione e corpo copiato.
+      - `docs/wiki/index.md`: solo attraverso `archetipo wiki catalog`.
+      - **Non-obiettivi:**
+        - non modificare `docs/PRD.md`, nemmeno per correggere le due frasi incoerenti;
+        - non riassumere né riformulare il corpo copiato;
+        - non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset references/prd`.
+      2. Sostituisci il corpo copiato, da `/Users/gia/iMAGE_Surfer`:
+
+         ```sh
+         P=docs/wiki/references/prd.md
+         n=$(grep -n '^# iMAGE Surfer - Product Requirements Document$' "$P" | head -1 | cut -d: -f1)
+         T=$(mktemp)
+         { head -n $((n-1)) "$P"; grep -v 'archetipo:prd' docs/PRD.md; } > "$T" && mv "$T" "$P"
+         ```
+
+      3. Nell'introduzione:
+         - cambia «**Versione conservata: 1.3.** Il documento è passato per tre revisioni architetturali esterne successive alla 1.0.» in «**Versione conservata: 1.4.** Il documento è passato per tre revisioni architetturali esterne successive alla 1.0, e per una quarta revisione che prende le decisioni di ADR-013 prima del cancello n°3.»;
+         - aggiungi in coda all'elenco questa voce: «**1.4** — decisioni su ADR-013 prese prima del cancello n°3, non misurate: il sidecar di `foto.jpg` si chiama `foto.jpg.xmp`; lo scarto è `xmp:Label = Reject`, indipendente da `xmp:Rating`, e un'etichetta di terzi viene sostituita e ripristinata quando lo scarto è tolto; il cancello n°3 usa uno **scrittore simulato**, coordinato e non coordinato, e l'interoperabilità con gli strumenti fotografici resta un **rischio dichiarato non verificato**.»
+      4. Esegui `grep -n "incluso uno che non si coordina" docs/PRD.md; grep -n "verificato da test di round-trip reali" docs/PRD.md`.
+         - Se almeno una frase è presente, aggiungi dopo la «Nota sullo stato degli ADR» un paragrafo **Incoerenze conservate**: dì che la copia riporta il testo così com'è e che le frasi trovate contraddicono la revisione 1.4, citandole con la loro sezione (*Nuove Direzioni Scoperte*, NFR-I9).
+         - Se nessuna è presente, non aggiungere il paragrafo.
+      5. Nel frontmatter, cambia `description` in: «Documento di requisiti di prodotto di iMAGE Surfer, dalla sessione di inception del 2026-08-24, dalle tre revisioni architetturali esterne e dalla revisione 1.4 sulle decisioni di ADR-013; unica fonte dell'intento in assenza di codice di prodotto». Lascia `type`, `title` e `sources`.
+      6. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui, da `/Users/gia/iMAGE_Surfer`:
+
+        ```sh
+        P=docs/wiki/references/prd.md
+        n=$(grep -n '^# iMAGE Surfer - Product Requirements Document$' "$P" | head -1 | cut -d: -f1)
+        diff <(tail -n +$n "$P") <(grep -v 'archetipo:prd' docs/PRD.md) && echo "corpo identico"
+        ```
+
+        Attesa: `corpo identico`.
+      - Esegui `grep -c "Versione conservata: 1.4" docs/wiki/references/prd.md; grep -c '^\*\*Versione:\*\* 1.4$' docs/wiki/references/prd.md; grep -c "archetipo:prd" docs/wiki/references/prd.md`. Attesa: `1`, `1`, `0`.
+      - Esegui `git diff --name-only -- docs/PRD.md`. Attesa: nessun output.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated references/prd`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true`, nessun rilievo `error`.
+
+      ## Done
+      - [ ] Il corpo della pagina è il PRD 1.4 senza marcatori, byte per byte, e l'introduzione dichiara la versione 1.4 con la sua revisione.
+      - [ ] Le frasi incoerenti con la 1.4, se ancora presenti nel PRD, sono segnalate nell'introduzione e non corrette nella copia.
+      - [ ] `docs/PRD.md` è invariato.
+      - [ ] `archetipo wiki status` riporta `references/prd` con `state: generated`, e `index.md` è rigenerato dalla CLI.
+
+      ## Blockers
+      None.
+    ref: TASK-01
+  - id: TASK-02
+    title: Pacchetto SwiftPM Spikes/03-xmp-roundtrip con fixture versionate, manifest, percorsi, impronta dell'host e schema della misura
+    type: Impl
+    status: DONE
+    body: |-
+      ## Objective
+      Esiste il pacchetto `Spikes/03-xmp-roundtrip/`, costruibile senza dipendenze, con:
+
+      - i tre target eseguibili e di libreria e la suite;
+      - le fixture versionate di AC-1 e un controllo che fallisce se divergono dal manifest;
+      - lo schema completo del JSON di misura usato dai task successivi.
+
+      ## Read
+      - `Spikes/02-fsevents-identity/Package.swift`: `strictSwift6` e il blocco `testingMacroPluginSettings`. Vanno **copiati**, non importati.
+      - `Spikes/02-fsevents-identity/Sources/ProbeKit/ProbePaths.swift`: `packageRoot` da `#filePath` e variabili d'ambiente.
+      - `Spikes/02-fsevents-identity/Sources/ProbeKit/HostFingerprint.swift`: da copiare integralmente, cambiando solo il commento d'intestazione.
+      - `Spikes/02-fsevents-identity/Sources/ProbeKit/Fixtures.swift`: `FixtureManifest`, `sha256Hex`, `encodeJPEG`, `makeFixtures`, `verifyFixtures`.
+      - `Spikes/02-fsevents-identity/Sources/ProbeKit/Measurement.swift`: `MeasurementWriter`, `makeMeasurementId`, `isValidMeasurementId`.
+      - `Spikes/02-fsevents-identity/Sources/fsbench/main.swift`: dispatcher a sottocomandi senza librerie.
+      - `Spikes/02-fsevents-identity/Tests/ProbeKitTests/TestSupport.swift` e `FixtureTests.swift`.
+      - Questo piano: § *Pacchetto*, § *Fixture (AC-1)*, § *Misura e uscita a terminale*.
+
+      ## Change
+      - File nuovi sotto `Spikes/03-xmp-roundtrip/`:
+        - `Package.swift`, `README.md`;
+        - `Sources/XMPKit/`: `XMPPaths.swift`, `HostFingerprint.swift`, `Fixtures.swift`, `Measurement.swift`;
+        - `Sources/xmpbench/main.swift`, con i soli sottocomandi `make-fixtures` e `verify-fixtures`;
+        - `Sources/xmpwriter/main.swift`: segnaposto che stampa l'uso ed esce con 2. Lo completa TASK-05;
+        - `Tests/XMPKitTests/`: `TestSupport.swift`, `FixtureTests.swift`, `MeasurementTests.swift`;
+        - `fixtures/`: le 6 immagini, i 4 sidecar e `MANIFEST.json`.
+      - **Non-obiettivi:**
+        - nessuna dipendenza da altri spike, né come target né come file;
+        - nessuna modifica a `.gitignore`, a `docs/` o ad altri spike;
+        - nessun codice `async`.
+
+      ## Steps
+      1. Scrivi `Package.swift`:
+         - `// swift-tools-version:6.0`;
+         - commento d'intestazione: banco del cancello n°3 (US-003), materiale usa-e-getta, nessuna dipendenza esterna né da altri spike;
+         - `name: "XMPRoundtripSpike"`, `platforms: [.macOS(.v15)]`;
+         - target `XMPKit` (libreria), `xmpbench` ed `xmpwriter` (eseguibili, dipendono da `XMPKit`), `XMPKitTests` (test, dipende da `XMPKit`, `xmpbench` e `xmpwriter`);
+         - `.swiftLanguageMode(.v6)` su tutti, e sul target di test anche il blocco `-plugin-path` copiato.
+      2. In `XMPPaths.swift` definisci `public enum XMPPaths` con:
+         - `packageRoot`, tre livelli sopra `#filePath`;
+         - `fixtures` e `measurements`;
+         - `dataDirectory`: `XMPBENCH_DATA_DIR` se impostata, altrimenti `packageRoot/.data`;
+         - `runs`: `XMPBENCH_RUNS_DIR` se impostata, altrimenti `packageRoot/runs`;
+         - `xmpwriterExecutable`: `XMPWRITER_PATH` se impostata, altrimenti `xmpwriter` nella directory di `CommandLine.arguments[0]` risolto;
+         - `xmpbenchExecutable`, con la stessa regola e `XMPBENCH_PATH`.
+      3. Copia `HostFingerprint.swift` dallo Spike 02.
+      4. Scrivi a mano, in UTF-8 con `\n`, i quattro sidecar:
+         - `rosso.jpg.xmp`: pacchetto `xpacket` con un `rdf:Description rdf:about=""` che dichiara `xmlns:xmp="http://ns.adobe.com/xap/1.0/"`, con gli attributi `xmp:Rating="2"` e `xmp:Label="Red"`;
+         - `estraneo.jpg.xmp`: pacchetto `xpacket` con `xmp:Rating="3"` come attributo e `<xmp:Label>Reject</xmp:Label>` come **elemento**;
+         - `ignoti.jpg.xmp`:
+           - `<?xpacket begin="\u{FEFF}" id="W5M0MpCehiHzreSzNTczkc9d"?>` senza dichiarazione XML;
+           - `x:xmpmeta` con `x:xmptk="Strumento generico 1.0"`;
+           - dentro `rdf:RDF`, il commento `<!-- commento scritto da un altro strumento -->`;
+           - un primo `rdf:Description rdf:about=""` con i namespace `xmp`, `dc` (`http://purl.org/dc/elements/1.1/`), `photoshop` (`http://ns.adobe.com/photoshop/1.0/`) e `sconosciuto` (`http://example.com/ns/sconosciuto/1.0/`), e con gli attributi `xmp:Rating="2"`, `xmp:CreatorTool="Strumento generico 1.0"` e `photoshop:DateCreated="2026-08-24T10:00:00"`;
+           - come elementi figli: `dc:subject` con un `rdf:Bag` di `mare` e `tramonto`; `dc:title` con un `rdf:Alt` di `<rdf:li xml:lang="x-default">Prova</rdf:li>`; `sconosciuto:Struttura` con `rdf:parseType="Resource"`, che contiene `sconosciuto:Livello` 3 e `sconosciuto:Nota` `conservare`;
+           - un secondo `<rdf:Description rdf:about="" xmlns:altro="http://example.com/ns/altro/1.0/" altro:Valore="42"/>`;
+           - dopo `</x:xmpmeta>`, 10 righe di 100 spazi, poi `<?xpacket end="w"?>`;
+         - `rotto.jpg.xmp`: lo stesso inizio di `rosso.jpg.xmp`, troncato subito dopo l'apertura di `<rdf:Description rdf:about=""`, prima di chiudere il tag, senza i tag di chiusura e con `\n` finale.
+      5. In `Fixtures.swift`:
+         - `makeFixtures(into:force:)` genera con ImageIO sei immagini 64×48 a colore pieno, qualità 0,8, ciascuna con un colore diverso: `foto.jpg` (40, 215, 128), `foto.heic` (40, 90, 215), `rosso.jpg` (215, 40, 40), `ignoti.jpg` (128, 128, 40), `estraneo.jpg` (40, 40, 40), `rotto.jpg` (200, 200, 200). `foto.heic` usa `public.heic`;
+         - non tocca i sidecar, ma fallisce se uno dei quattro manca;
+         - scrive `MANIFEST.json` nella forma `{"files":[{"path":…,"sha256":…,"size":…}]}`, ordinato per percorso, con tutti e 10 i file;
+         - `verifyFixtures(at:)` lancia un errore che nomina il primo file divergente, e anche un file presente ma assente dal manifest;
+         - `sha256Hex(of:)`, `sha256Hex(ofFileAt:)` e `manifestDigest(at:)` come nello Spike 02.
+      6. In `Measurement.swift` definisci tipi `Codable`, `Sendable` ed `Equatable`, con questi nomi di campo, perché TASK-04, TASK-06, TASK-08 e TASK-09 li usano:
+         - `Check`: `name`, `expected`, `observed`, `ok`;
+         - `RoundtripRep`: `rep`, `ok`, `checks: [Check]`, `pids: [Int32]`;
+         - `RoundtripTrial`: `id` (da `R01-nome` a `R07-malformato`), `criterion` (per esempio `AC-3`), `reps`;
+         - `UnknownFieldResult`: `field`, `trials`, `survived`;
+         - `MalformedResult`: `file`, `reason`, `rewritten`, `unchanged`, `leftovers: [String]`;
+         - `WriterReport`: `mode`, `content`, `mark`, `pid`, `startedAt`, `readyAt`, `enteredAt?`, `wroteAt`, `writtenSha256`;
+         - `InterferenceRep`: `rep`, `outcome`, `detection` (`al-controllo`, `alla-sostituzione`, `alla-verifica`, `non-rilevata`), `writer: WriterReport`, `benchEnteredAt`, `benchReleasedAt`, `coordinationWaitObserved: Bool?`, `finalHasBenchValue`, `finalHasWriterMark`, `conflictDeclared`, `silentLoss`, `previousRecovered: String` (`recuperata`, `non-recuperata`, `assente`), `writerVersionPreserved: Bool?`, `nextAccessDetected: Bool?`;
+         - `InterferenceCell`: `mode`, `point`, `strategy`, `content`, `reps`, e la proprietà calcolata `id` = `"<mode>/<point>/<strategy>/<content>"`;
+         - `Adr013Decision`: `outcome` (`confermato`, `emendato`, `non-supportabile`), `reasons: [String]`;
+         - `XMPMeasurement`: `measurementId`, `host`, `fixturesManifestDigest`, `repetitions`, `unknownFieldTrials`, `graceMs`, `startedAt`, `durationSeconds`, `roundtrip`, `unknownFields`, `malformed`, `interference`, `decision`.
+         - `MeasurementWriter`, con `jsonData`, `load` e `write(_:to:)`, e `makeMeasurementId()` nella forma `xmp-roundtrip-<AAAAMMGGThhmmssZ>-<8 esadecimali>`, più `isValidMeasurementId`.
+      7. In `xmpbench/main.swift` scrivi il dispatcher, con `make-fixtures [--force]` e `verify-fixtures`. Le uscite: `FIXTURE ok <n> file` con stato 0, oppure il messaggio con stato 1.
+      8. Esegui una volta `swift run --package-path Spikes/03-xmp-roundtrip xmpbench make-fixtures`.
+      9. Scrivi `README.md`: scopo, collegamento ai futuri `PROCEDURE.md` e `RESULT.md`, tabella dei target e la frase «materiale di verifica usa-e-getta, non anticipa il pacchetto `Sidecar` del prodotto». Scrivi anche che `xmpwriter` è uno scrittore **generico** e non imita alcuno strumento reale.
+      10. Test:
+          - `FixtureTests`: il manifest elenca 10 file. Una copia con un byte alterato in `ignoti.jpg.xmp` fa fallire `verifyFixtures` con il nome del file. Un file in più non dichiarato la fa fallire. `rotto.jpg.xmp` **non** si analizza con `XMLDocument`, mentre gli altri tre sidecar sì;
+          - `MeasurementTests`: andata e ritorno JSON di un `XMPMeasurement` sintetico e formato di `measurementId`.
+
+      ## Verify
+      - Esegui `swift build --package-path Spikes/03-xmp-roundtrip`. Attesa: `Build complete!`, nessun avviso del compilatore.
+      - Esegui `swift test --package-path Spikes/03-xmp-roundtrip --filter "FixtureTests|MeasurementTests"`. Attesa: verdi.
+      - Esegui `Spikes/03-xmp-roundtrip/.build/debug/xmpbench verify-fixtures; echo "stato $?"`. Attesa: `FIXTURE ok 10 file`, `stato 0`.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Package.swift Spikes/03-xmp-roundtrip/Sources Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+      - Esegui `git status --porcelain -- Spikes/01-scale-memory Spikes/02-fsevents-identity Spikes/04-crash-recovery .gitignore`. Attesa: nessun output.
+
+      ## Done
+      - [ ] AC-1 — `fixtures/` contiene immagini di prova (JPEG e HEIC con la stessa radice), un sidecar con campi sconosciuti, uno con `xmp:Label="Red"` e uno malformato, più il sidecar di lettura esterna; `MANIFEST.json` li copre tutti, e `verify-fixtures` esce con 0.
+      - [ ] Lo schema della misura è completo e ha l'andata e ritorno JSON verde.
+      - [ ] Nessuna diagnostica, `swift format lint --strict` a 0, altri spike intatti.
+
+      ## Blockers
+      None.
+    ref: TASK-02
+  - id: TASK-03
+    title: Pacchetto XMP conservativo, lettura e modifica del giudizio con l'etichetta precedente, inventario dei campi sconosciuti
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      `XMPKit` sa:
+
+      - analizzare un sidecar, o rifiutarlo con un motivo leggibile;
+      - leggere il giudizio con la regola esatta di AC-7;
+      - applicare rating, scarto e rimozione dello scarto con la conservazione dell'etichetta di terzi;
+      - serializzare conservando la forma del pacchetto;
+      - inventariare i campi sconosciuti.
+
+      Sono tutte funzioni pure, senza I/O sul disco dell'utente.
+
+      ## Read
+      - Questo piano: § *Pacchetto XMP senza librerie di terzi*, § *Giudizio e scarto*, § *Prove di andata e ritorno*, paragrafo *Inventario dei campi sconosciuti*, e la riga della Baseline sulla sonda `XMLDocument`.
+      - `Spikes/03-xmp-roundtrip/fixtures/ignoti.jpg.xmp`, `rosso.jpg.xmp`, `estraneo.jpg.xmp`, `rotto.jpg.xmp`.
+
+      ## Change
+      - File nuovi in `Spikes/03-xmp-roundtrip/Sources/XMPKit/`: `XMPPacket.swift`, `Judgment.swift`, `UnknownFields.swift`.
+      - File nuovi in `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/`: `XMPPacketTests.swift`, `JudgmentTests.swift`, `UnknownFieldsTests.swift`.
+      - **Non-obiettivi:**
+        - nessuna libreria XML esterna;
+        - nessuna scrittura su disco;
+        - nessun aggiornamento di `xmp:MetadataDate` o `xmp:CreatorTool`.
+
+      ## Steps
+      1. In `XMPPacket.swift`:
+         - `public enum XMPNamespace` con le costanti `xmp`, `rdf`, `x`, `imgsurfer` (`http://example.com/ns/image-surfer-spike/1.0/`) e `simw` (`http://example.com/ns/scrittore-simulato/1.0/`).
+         - `public struct XMPParseError: Error { let reason: String }`, con `reason` uguale a `(error as NSError).localizedDescription` di `XMLDocument`. Lo stesso errore vale se manca `rdf:RDF` o non c'è alcun `rdf:Description`.
+         - `public struct XMPPacket`, con:
+           - `init(data:) throws(XMPParseError)`, che usa `XMLDocument(data:options: [.nodePreserveAll])` e ricorda se il sorgente inizia con `<?xml` e il riempimento, cioè il testo fra `</x:xmpmeta>` e `<?xpacket end`;
+           - `static func minimal(rating:)`, il modello di § *Pacchetto XMP*, con 2048 spazi di riempimento in righe da 100;
+           - `func value(_ name: String, namespace: String) -> String?`, che legge sia l'attributo sia l'elemento semplice su qualunque `rdf:Description`;
+           - `mutating func set(_ name:namespace:value:)` e `mutating func remove(_ name:namespace:)`, con le regole di forma del piano;
+           - `func serialized() -> Data`, che parte da `xmlData(options: [.nodePreserveAll])`, toglie la dichiarazione XML se il sorgente non l'aveva e reinserisce il riempimento originale subito prima di `<?xpacket end`.
+      2. In `Judgment.swift`:
+         - `public struct Judgment: Equatable { rating: Int?; rejected: Bool; label: String?; labelBeforeReject: String? }`;
+         - `static func read(_ packet:)`: `rejected = (label == "Reject")` con confronto esatto;
+         - `public enum JudgmentChange { case setRating(Int), markReject, unmarkReject }`, con `apply(to:)` che segue alla lettera § *Giudizio e scarto*, e con `setRating` che rifiuta i valori fuori da 0…5;
+         - `func judgmentFieldsEqual(_ a: XMPPacket, _ b: XMPPacket) -> Bool`, sui tre campi `xmp:Rating`, `xmp:Label` e `imgsurfer:LabelBeforeReject`. La usa il controllo della versione di TASK-04.
+      3. In `UnknownFields.swift`, `public static func inventory(_ data: Data) throws -> [String: String]`, con le chiavi:
+         - `x:xmptk`;
+         - `commento#<n>`, dove *n* parte da 1 nell'ordine del documento;
+         - `<prefisso>:<nome>` per ogni attributo ed elemento figlio dei `rdf:Description`, con l'indice del Description quando non è il primo, per esempio `altro:Valore@2`. Restano esclusi `rdf:about`, le dichiarazioni di namespace, `xmp:Rating`, `xmp:Label`, `imgsurfer:*` e `simw:*`;
+         - `xpacket-inizio` e `xpacket-fine`;
+         - `riempimento`, che vale la lunghezza in caratteri;
+         - `dichiarazione-xml`, che vale `assente` o `presente`.
+
+         Il valore è la forma canonica del nodo, `canonicalXMLStringPreservingComments(true)`, oppure il valore dell'attributo.
+      4. Test:
+         - `XMPPacketTests`:
+           - `ignoti.jpg.xmp` analizzato e serializzato senza modifiche non inizia con `<?xml` e ha lo stesso riempimento;
+           - `rotto.jpg.xmp` lancia `XMPParseError` con `reason` non vuoto;
+           - `set` di un attributo esistente lo lascia attributo, e quello di un elemento esistente lo lascia elemento;
+           - `minimal(rating: 3)` si rilegge con rating 3.
+         - `JudgmentTests`:
+           - (AC-5) rating 1, poi `markReject`: `Label=Reject` e `Rating=1`; poi `unmarkReject`: `Label` assente e `Rating=1`;
+           - (AC-6) su `rosso.jpg.xmp`, `markReject` dà `Label=Reject` e `LabelBeforeReject=Red`; serializzare, rianalizzare e poi `unmarkReject` dà `Label=Red`, senza campo privato, e `Rating=2`;
+           - (AC-7) una tabella parametrizzata con `Reject` attributo → scartata, `Reject` elemento → scartata, e `reject`, ` Reject`, `Rifiuta`, vuoto e assente → non scartata. Più `estraneo.jpg.xmp` → scartata;
+           - un `unmarkReject` con l'etichetta già cambiata in `Green` lascia `Green` e rimuove il campo privato;
+           - `setRating(6)` è rifiutato.
+         - `UnknownFieldsTests`:
+           - l'inventario di `ignoti.jpg.xmp` ha **esattamente** queste chiavi: `x:xmptk`, `commento#1`, `xmp:CreatorTool`, `photoshop:DateCreated`, `dc:subject`, `dc:title`, `sconosciuto:Struttura`, `altro:Valore@2`, `xpacket-inizio`, `xpacket-fine`, `riempimento`, `dichiarazione-xml`;
+           - dopo `setRating(4)` e la serializzazione, l'inventario è uguale all'originale;
+           - **controllo negativo:** togliere `dc:subject` dal documento produce un inventario diverso su quella chiave.
+
+      ## Verify
+      - Esegui `swift test --package-path Spikes/03-xmp-roundtrip --filter "XMPPacketTests|JudgmentTests|UnknownFieldsTests"`. Attesa: verdi.
+      - Esegui `swift build --package-path Spikes/03-xmp-roundtrip`. Attesa: nessun avviso del compilatore.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Sources Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-5 — il rating resta 1 con lo scarto e senza, e l'etichetta va a `Reject` e poi sparisce.
+      - [ ] AC-6 — l'etichetta di terzi è conservata nel sidecar stesso e ripristinata dopo serializzazione e nuova analisi, cioè senza stato in memoria.
+      - [ ] AC-7 — solo `Reject` esatto vale «da scartare», in forma attributo o elemento.
+      - [ ] AC-8 — l'inventario ha le 12 chiavi attese, e il controllo negativo dimostra che il confronto può fallire.
+      - [ ] AC-9 — un sidecar malformato produce un motivo leggibile.
+      - [ ] Nessuna diagnostica, `swift format lint --strict` a 0.
+
+      ## Blockers
+      None.
+    ref: TASK-03
+  - id: TASK-04
+    title: Nome foto.jpg.xmp e protocollo di scrittura coordinato con controllo della versione, copia precedente, sostituzione rename o swap, verifica e quattro ganci, con judge e read
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-03
+    body: |-
+      ## Objective
+      `SidecarWriter` esegue il protocollo di § *Protocollo di scrittura* con le due strategie e i ganci P1…P4, e restituisce un `WriteRecord` completo. `xmpbench judge` e `xmpbench read` lo espongono da terminale.
+
+      ## Read
+      - Questo piano: § *Nome del sidecar*, § *Protocollo di scrittura*, § *Misura e uscita a terminale*, e le righe della Baseline sulle sonde di coordinamento e `RENAME_SWAP`.
+      - `Spikes/03-xmp-roundtrip/Sources/XMPKit/XMPPacket.swift` e `Judgment.swift`, in particolare `judgmentFieldsEqual`.
+      - `Spikes/03-xmp-roundtrip/Sources/xmpbench/main.swift`.
+
+      ## Change
+      - File nuovi in `Spikes/03-xmp-roundtrip/Sources/XMPKit/`: `SidecarNaming.swift`, `WriteProtocol.swift`.
+      - `Spikes/03-xmp-roundtrip/Sources/xmpbench/main.swift`: aggiungi `judge` e `read`.
+      - File nuovi in `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/`: `SidecarNamingTests.swift`, `WriteProtocolTests.swift`.
+      - **Non-obiettivi:**
+        - nessun `NSFilePresenter`;
+        - nessuna scrittura del file immagine;
+        - nessuna risoluzione automatica di un conflitto;
+        - nessuna copia della versione precedente nella cartella delle immagini.
+
+      ## Steps
+      1. `SidecarNaming.sidecarURL(for image: URL) -> URL` restituisce `URL(fileURLWithPath: image.path + ".xmp")`. `legacyRootURL(for:)` restituisce la radice più `.xmp`, ed è usata solo come oracolo negativo.
+      2. In `WriteProtocol.swift`:
+         - `public enum ReplaceStrategy: String { case rename, swap }`;
+         - `public enum WritePoint: String, CaseIterable`, con i valori `P1-prima-del-controllo`, `P2-fra-controllo-e-sostituzione`, `P3-fra-sostituzione-e-verifica` e `P4-dopo-la-verifica`;
+         - `public struct WriteHooks { var at: (WritePoint) -> Void }`, con un valore vuoto predefinito;
+         - `public enum WriteOutcome: String`, con i valori `scritto`, `ribasato`, `conflitto-al-controllo`, `interferenza-alla-sostituzione`, `interferenza-alla-verifica` e `malformato`, più `isClean` vero per `scritto` e `ribasato`;
+         - `public struct WriteRecord`, con `outcome`, `reason?`, `writeId`, `strategy`, `knownDigest?`, `observedDigest?`, `writtenDigest?`, `swappedOutDigest?`, `backupPath?`, `enteredAt?` e `releasedAt?`, questi ultimi come secondi dall'epoca;
+         - `SidecarWriter.write(change:image:knownDigest:strategy:stateDirectory:hooks:) -> WriteRecord`, che segue **alla lettera** i passi da 1 a 5 del piano:
+           - `writeId` è un UUID corto, di 8 caratteri esadecimali;
+           - il temporaneo è `.<nome-sidecar>.tmp-<writeId>`, aperto con `open(O_WRONLY|O_CREAT|O_EXCL, 0o644)`, scritto e chiuso dopo `fsync`;
+           - la copia precedente è `<stateDirectory>/precedenti/<nome-sidecar>.<writeId>`;
+           - `swap` usa `renamex_np(tmp, sidecar, UInt32(RENAME_SWAP))` se il sidecar esiste, altrimenti `UInt32(RENAME_EXCL)`. Un `EEXIST` dà `interferenza-alla-sostituzione`. Il file uscito, se differisce, si sposta in `<stateDirectory>/intrusi/<nome-sidecar>.<writeId>`;
+           - un errore di sistema inatteso diventa `fatalError` con il messaggio e l'`errno`: è un errore del banco, non un esito.
+      3. In `xmpbench`:
+         - `judge --image <percorso> (--rating N | --reject on|off) [--strategy rename|swap] [--state-dir <dir>]`. Legge il sidecar per ottenere `knownDigest` e chiama `write`. `--state-dir` è predefinito a `<dataDirectory>/stato`. Stampa `GIUDIZIO <nome-immagine> esito=<esito> sidecar=<nome-sidecar> strategia=<s> pid=<pid>`, più `motivo="<testo>"` quando c'è. Per `malformato` stampa invece `MALFORMATO <nome-sidecar> motivo="<testo>" riscritto=no`. Gli stati d'uscita sono: 0 esito pulito, 3 conflitto o interferenza, 4 malformato, 2 uso errato;
+         - `read --image <percorso>` stampa `LETTURA <nome-immagine> rating=<n|assente> scarto=si|no etichetta=<v|assente> etichetta-precedente=<v|assente>`, oppure `MALFORMATO …` con stato 4.
+      4. Test:
+         - `SidecarNamingTests`: `foto.jpg` dà `foto.jpg.xmp`, `foto.heic` dà `foto.heic.xmp`, `archivio.tar.gz` dà `archivio.tar.gz.xmp`.
+         - `WriteProtocolTests`, su copie delle fixture in una directory temporanea, con i ganci **in processo**:
+           - senza intrusi: `scritto` con entrambe le strategie, digest su disco uguale a `writtenDigest`, copia precedente eliminata, immagine con lo SHA-256 del manifest;
+           - (AC-3, AC-4) `foto.jpg` e `foto.heic` producono due sidecar distinti, e `foto.xmp` non esiste;
+           - (AC-9) `rotto.jpg` dà `malformato` con il motivo, sidecar con lo SHA-256 del manifest, nessun file `.tmp-` nella cartella e nessuna copia in `precedenti/`;
+           - gancio P1 che scrive `simw:Mark` conservando il resto: `ribasato`, con il marchio e il rating nuovo nel file;
+           - gancio P1 che cambia `xmp:Rating` in 5: `conflitto-al-controllo`, file invariato rispetto alla scrittura dell'intruso, copia precedente assente;
+           - **controllo negativo**, gancio P2 che aggiunge il marchio: con `rename` l'esito è `scritto` e il marchio **è perso**; con `swap` l'esito è `interferenza-alla-sostituzione`, il marchio è nel file in `intrusi/` e la copia precedente esiste con il digest osservato;
+           - gancio P3 che aggiunge il marchio: `interferenza-alla-verifica` con entrambe le strategie, e copia precedente conservata;
+           - gancio P4: `scritto`, e la copia precedente è eliminata.
+
+      ## Verify
+      - Esegui `swift test --package-path Spikes/03-xmp-roundtrip --filter "SidecarNamingTests|WriteProtocolTests"`. Attesa: verdi.
+      - Esegui, da `/Users/gia/iMAGE_Surfer`:
+
+        ```sh
+        W=$(mktemp -d); cp Spikes/03-xmp-roundtrip/fixtures/foto.jpg Spikes/03-xmp-roundtrip/fixtures/rotto.jpg* "$W"/
+        B=Spikes/03-xmp-roundtrip/.build/debug/xmpbench
+        XMPBENCH_DATA_DIR=$W/.d $B judge --image "$W/foto.jpg" --rating 3; echo "stato $?"
+        ls "$W"; XMPBENCH_DATA_DIR=$W/.d $B read --image "$W/foto.jpg"
+        XMPBENCH_DATA_DIR=$W/.d $B judge --image "$W/rotto.jpg" --rating 3; echo "stato $?"
+        ```
+
+        Attesa:
+        - `GIUDIZIO foto.jpg esito=scritto sidecar=foto.jpg.xmp …` e `stato 0`;
+        - `ls` mostra `foto.jpg.xmp` e nessun `foto.xmp`;
+        - `LETTURA foto.jpg rating=3 scarto=no …`;
+        - `MALFORMATO rotto.jpg.xmp motivo="…" riscritto=no` e `stato 4`.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Sources Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-3 — un giudizio su `foto.jpg` produce `foto.jpg.xmp`, nessun `foto.xmp`, e immagine invariata, nei test e sul binario.
+      - [ ] AC-4 — `foto.jpg` e `foto.heic` hanno sidecar distinti.
+      - [ ] AC-9 — un sidecar malformato è segnalato con il motivo, non riscritto, e senza residui.
+      - [ ] AC-11 (parte di protocollo) — il controllo negativo mostra che `rename` perde in silenzio un'interferenza a P2 e che `swap` la rileva. P3 è rilevato con entrambe, e una copia precedente conservata esiste per ogni conflitto.
+      - [ ] Nessuna diagnostica, `swift format lint --strict` a 0.
+
+      ## Blockers
+      None.
+    ref: TASK-04
+  - id: TASK-05
+    title: Scrittore simulato xmpwriter in modalità coordinata e non coordinata, contenuto conserva o cieco, con PRONTO e rapporto JSON
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-03
+    body: |-
+      ## Objective
+      `xmpwriter` è lo scrittore simulato di AC-2: un processo separato, avviabile a mano o dal banco, che sostituisce un sidecar partecipando a `NSFileCoordinator` oppure ignorandolo deliberatamente, e che riferisce in JSON quando è entrato e quando ha scritto.
+
+      ## Read
+      - Questo piano: § *Scrittore simulato (AC-2)* e la riga della Baseline sulla sonda di coordinamento.
+      - `Spikes/03-xmp-roundtrip/Sources/XMPKit/XMPPacket.swift` (`serialized`, `XMPNamespace.simw`) e `Measurement.swift` (`WriterReport`).
+      - `Spikes/02-fsevents-identity/Sources/ProbeKit/ProcessRunner.swift`: esecuzione di un processo figlio con timeout e cattura dell'uscita.
+
+      ## Change
+      - `Spikes/03-xmp-roundtrip/Sources/xmpwriter/main.swift`: sostituisci il segnaposto di TASK-02.
+      - File nuovi:
+        - `Spikes/03-xmp-roundtrip/Sources/XMPKit/SimulatedWriter.swift`;
+        - `Spikes/03-xmp-roundtrip/Sources/XMPKit/ProcessRunner.swift`, copiato dallo Spike 02 e adattato, con il commento che lo dichiara copiato;
+        - `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/XmpwriterIntegrationTests.swift`.
+      - **Non-obiettivi:**
+        - nessuna imitazione di strumenti reali: niente nomi, `CreatorTool` o comportamenti di Bridge, Lightroom, darktable o digiKam;
+        - nessuna scrittura sul posto: solo temporaneo più `rename(2)`.
+
+      ## Steps
+      1. In `SimulatedWriter.swift`:
+         - `public enum WriterMode: String { case coordinata, nonCoordinata = "non-coordinata" }`;
+         - `public enum WriterContent: String { case conserva, cieco }`;
+         - `public static func run(target:mode:content:mark:holdMs:ready: () -> Void) -> WriterReport`:
+           - `startedAt`;
+           - `ready()`, che in `main` stampa `PRONTO` e chiama `fflush(stdout)`, poi `readyAt`;
+           - con `coordinata`: un solo `NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: target, options: .forReplacing)`, dentro il quale si registra `enteredAt`, **si legge**, si attendono `holdMs` millisecondi, si modifica ciò che si è letto e si scrive. La lettura precede la trattenuta, così un processo trattenuto rappresenta uno scrittore lento che ha letto presto. Con `non-coordinata` gli stessi passi senza coordinatore, ed `enteredAt` nullo;
+           - contenuto `conserva`: analizza il file esistente, imposta `simw:Mark` come attributo sul primo `rdf:Description` e serializza. Contenuto `cieco`: `XMPPacket.minimal(rating: 5)` più `xmp:Label="Green"` e `simw:Mark`;
+           - scrittura in `.<nome>.simw-<pid>` e `rename(2)` sul bersaglio, poi `wroteAt` e `writtenSha256`.
+      2. In `xmpwriter/main.swift`:
+         - argomenti `--target <percorso> --mode coordinata|non-coordinata --content conserva|cieco --mark <id> [--hold-ms N]`;
+         - stampa `PRONTO`, poi alla fine una sola riga JSON con `WriterReport`, ed esce con 0. Uso errato: stato 2. Sidecar `conserva` malformato: stato 4, senza scrivere;
+         - il commento d'intestazione e il testo d'uso dicono: «scrittore simulato generico del cancello n°3, non imita alcuno strumento reale».
+      3. In `XmpwriterIntegrationTests`, sul binario reale e su una copia di `ignoti.jpg.xmp` in una directory temporanea:
+         - (AC-2, coordinata contro coordinata) avvia `xmpwriter --mode coordinata --hold-ms 1500 --mark A`. Letto `PRONTO`, attendi 200 ms e avvia un secondo `--mode coordinata --mark B`. Attesa: B ha `enteredAt − readyAt ≥ 1,2 s`, ed `enteredAt` di B è maggiore o uguale a `wroteAt` di A. Il file finale contiene `simw:Mark="B"`; A ha letto prima e B dopo, quindi B conserva anche i campi sconosciuti;
+         - (AC-2, non coordinata contro coordinata) stesso avvio di A, poi un `--mode non-coordinata --mark C`. Attesa: `wroteAt` di C è minore di `wroteAt` di A, cioè C ha scritto **durante** la trattenuta di A; il file finale ha il marchio `A` e **non** contiene la scrittura di C, perché A sostituisce il file con ciò che aveva letto prima. È la conferma del pericolo, sul binario;
+         - contenuto `cieco`: il file finale ha `xmp:Rating="5"`, `xmp:Label="Green"` e nessun `dc:subject`;
+         - uso errato: stato 2.
+
+      ## Verify
+      - Esegui `swift test --package-path Spikes/03-xmp-roundtrip --filter XmpwriterIntegrationTests`. Attesa: verdi.
+      - Esegui `Spikes/03-xmp-roundtrip/.build/debug/xmpwriter --help; echo "stato $?"`. Attesa: il testo d'uso contiene «non imita alcuno strumento reale», con stato 2 oppure 0.
+      - Esegui `grep -n -i -E "bridge|lightroom|darktable|digikam" Spikes/03-xmp-roundtrip/Sources/XMPKit/SimulatedWriter.swift Spikes/03-xmp-roundtrip/Sources/xmpwriter/main.swift`. Attesa: solo righe di commento o di testo d'uso che **negano** l'imitazione.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Sources Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-2 — `xmpwriter` è un eseguibile a sé, avviabile a richiesta. In modalità `coordinata` attende chi tiene il coordinamento, e in modalità `non-coordinata` scrive durante la trattenuta: entrambe le cose sono osservate sui tempi del rapporto JSON.
+      - [ ] Il rapporto JSON ha tutti i campi di `WriterReport`, e `PRONTO` precede la richiesta di coordinamento.
+      - [ ] Nessuna imitazione di strumenti reali nel codice o nell'uso.
+      - [ ] Nessuna diagnostica, `swift format lint --strict` a 0.
+
+      ## Blockers
+      None.
+    ref: TASK-05
+  - id: TASK-06
+    title: Prove R01-R07, matrice delle intrusioni a 32 celle con l'intruso in processo separato, regola Adr013Rule e sottocomandi roundtrip, interference e run-all
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-04
+      - TASK-05
+    body: |-
+      ## Objective
+      `xmpbench run-all` produce in `runs/` un JSON `XMPMeasurement` completo:
+
+      - le prove da `R01` a `R07`;
+      - l'inventario dei campi sconosciuti su 20 prove;
+      - 32 celle di intrusione da 20 ripetizioni;
+      - la decisione su ADR-013 calcolata da una regola pura.
+
+      Ogni evento stampa la sua riga a terminale.
+
+      ## Read
+      - Questo piano: § *Prove di andata e ritorno*, § *Intrusioni nella finestra di scrittura*, § *Regola dell'esito su ADR-013* e § *Misura e uscita a terminale*.
+      - `Spikes/03-xmp-roundtrip/Sources/XMPKit/WriteProtocol.swift`, `SimulatedWriter.swift`, `ProcessRunner.swift`, `Measurement.swift`, `UnknownFields.swift`.
+      - `Spikes/02-fsevents-identity/Sources/ProbeKit/RunAll.swift`: composizione di un `run-all` e scrittura in `runs/`.
+
+      ## Change
+      - File nuovi in `Spikes/03-xmp-roundtrip/Sources/XMPKit/`: `RoundtripTrials.swift`, `InterferenceTrials.swift`, `Adr013Rule.swift`, `RunAll.swift`, `TerminalLine.swift`.
+      - `Spikes/03-xmp-roundtrip/Sources/xmpbench/main.swift`: aggiungi `roundtrip`, `interference` e `run-all`.
+      - File nuovi in `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/`: `Adr013RuleTests.swift`, `TerminalLineTests.swift`.
+      - **Non-obiettivi:**
+        - nessuna scrittura in `measurements/`: la copia è manuale, in TASK-08;
+        - nessuna temporizzazione casuale degli intrusi;
+        - nessun parallelismo fra ripetizioni.
+
+      ## Steps
+      1. `TerminalLine`: formattatori puri per `PROVA`, `CAMPO`, `MALFORMATO`, `INTERFERENZA` ed `ESITO ADR-013`, nella forma esatta di § *Misura e uscita a terminale*.
+      2. `RoundtripTrials.run(repetitions:unknownTrials:workRoot:) -> ([RoundtripTrial], [UnknownFieldResult], MalformedResult)`:
+         - ogni ripetizione lavora in `workRoot/<prova>/<n>/`, con le sole fixture che le servono, copiate;
+         - `R01`…`R03`, `R05`, `R06` e `R07` chiamano `SidecarWriter` in processo, con `strategy: .rename`;
+         - `R04` esegue due processi figli `xmpbench judge --reject on` e `--reject off` con `XMPPaths.xmpbenchExecutable`, e registra i due pid in `pids`. Fallisce se i pid coincidono o uno dei due stati d'uscita è diverso da 0;
+         - `R05` costruisce le sette varianti come stringhe letterali in `RoundtripTrials.externalLabelVariants`, **senza** usare `XMPPacket.set` né `serialized`, e registra un `Check` per variante e per ciascun file estraneo;
+         - `R06`: 20 scritture consecutive con rating `(i % 5) + 1`. Dopo ogni scrittura, per ogni chiave dell'inventario originale, si conta *sopravvissuto* se il valore coincide. Una chiave sparita conta come non sopravvissuta;
+         - ogni `Check` registra atteso e osservato come stringhe, per esempio `expected: "assente"`, `observed: "assente"`.
+      3. `InterferenceTrials.run(modes:points:strategies:contents:repetitions:graceMs:workRoot:) -> [InterferenceCell]`, con ogni ripetizione eseguita come in § *Intrusioni*:
+         - cartella nuova con `ignoti.jpg` e `ignoti.jpg.xmp`; `knownDigest` letto prima di tutto; richiesta `.setRating(4)`; `stateDirectory` uguale a `<ripetizione>/stato`;
+         - al gancio del punto della cella, si avvia `xmpwriter` con `Process`, con lo stdout su una `Pipe`. Si attende l'uscita, con timeout di 10 s, salvo il caso coordinata più P2 o P3: lì si legge `PRONTO`, si dorme `graceMs` e si prosegue. L'uscita si attende dopo il ritorno di `write`;
+         - dopo l'uscita si analizza la riga JSON del `WriterReport`. Un timeout o uno stato diverso da 0 sono un **errore del banco**: `fatalError` con la cella e la ripetizione, mai un esito;
+         - si calcolano `detection`, `coordinationWaitObserved`, `finalHasBenchValue` (`xmp:Rating` 4), `finalHasWriterMark`, `conflictDeclared`, `silentLoss`, `previousRecovered`, `writerVersionPreserved` (solo `swap`: il file in `intrusi/` ha `writtenSha256` dell'intruso) e `nextAccessDetected` (vale `nil` se l'esito non è pulito);
+         - per `previousRecovered`, se `backupPath` esiste lo si copia in `<ripetizione>/recuperato.xmp` e si confronta lo SHA-256 con `observedDigest`: `recuperata` oppure `non-recuperata`. Se non esiste, `assente`.
+      4. `Adr013Rule.decide(_ m: XMPMeasurement) -> Adr013Decision` implementa i requisiti da (a) a (e) e l'ordine degli esiti del piano, alla lettera. Ogni requisito fallito aggiunge a `reasons` una frase con la cella o la prova e i conteggi, per esempio `"(c) rename non-coordinata/P2-fra-controllo-e-sostituzione/rename/conserva: rilevata 0/20"`.
+      5. `RunAll.run(repetitions:unknownTrials:graceMs:)`:
+         - verifica le fixture e fallisce se divergono;
+         - genera il `measurementId`;
+         - esegue le prove e le 32 celle, nell'ordine modalità, punto, strategia, contenuto;
+         - calcola la decisione e scrive `runs/<measurementId>.json`;
+         - stampa `ESITO ADR-013 <esito>` e `MISURA <percorso>`.
+         - L'area di lavoro è `<dataDirectory>/lavoro/<measurementId>/` e alla fine si rimuove, salvo con `--keep-work`.
+      6. Sottocomandi di `xmpbench`:
+         - `roundtrip [--repetitions 5] [--unknown-trials 20]`;
+         - `interference [--mode m] [--point p] [--strategy s] [--content c] [--repetitions 20] [--grace-ms 200]`, dove ogni filtro omesso vale tutte le opzioni;
+         - `run-all [--repetitions 20] [--unknown-trials 20] [--grace-ms 200] [--keep-work]`.
+         - `roundtrip` e `interference` scrivono un JSON parziale in `runs/`.
+      7. Test:
+         - `Adr013RuleTests`, con misure sintetiche costruite nel test:
+           - tutto pulito con `rename` → `confermato`;
+           - `rename` con P2 non rilevata 20/20 e `swap` perfetto → `emendato`, con un motivo che nomina la cella `rename` di P2;
+           - entrambe le strategie con P3 non rilevata in 1 ripetizione → `non-supportabile`;
+           - un campo sconosciuto 19/20 con il protocollo perfetto → `emendato`, con un motivo che nomina il campo;
+           - una prova `R04` fallita → `emendato`.
+         - `TerminalLineTests`: forma esatta di ogni riga.
+
+      ## Verify
+      - Esegui `swift test --package-path Spikes/03-xmp-roundtrip --filter "Adr013RuleTests|TerminalLineTests"`. Attesa: verdi.
+      - Esegui, da `/Users/gia/iMAGE_Surfer`:
+
+        ```sh
+        D=$(mktemp -d); R=$(mktemp -d); B=Spikes/03-xmp-roundtrip/.build/debug/xmpbench
+        XMPBENCH_DATA_DIR=$D XMPBENCH_RUNS_DIR=$R $B roundtrip --repetitions 1 --unknown-trials 3
+        XMPBENCH_DATA_DIR=$D XMPBENCH_RUNS_DIR=$R $B interference --mode non-coordinata --point P2-fra-controllo-e-sostituzione --content conserva --repetitions 2
+        ```
+
+        Attesa:
+        - una riga `PROVA` per ciascuna prova da `R01` a `R07`, tutte `esito=ok`;
+        - 12 righe `CAMPO`;
+        - una riga `MALFORMATO … riscritto=no invariato=si`;
+        - 4 righe `INTERFERENZA`. Con `rename`: `esito=scritto rilevata=no perdita-silenziosa=si`. Con `swap`: `esito=interferenza-alla-sostituzione rilevata=alla-sostituzione perdita-silenziosa=no`.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Sources Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-3…AC-9 — le prove da `R01` a `R07` sono eseguite dal binario e registrate con oracoli espliciti; `R04` usa due processi distinti.
+      - [ ] AC-8 — per ogni campo sconosciuto sono registrate prove e riuscite.
+      - [ ] AC-10, AC-11 — le 32 celle registrano, per ripetizione, il livello di rilevamento, le perdite silenziose, il recupero integrale della versione precedente, l'attesa del coordinamento e l'accesso successivo.
+      - [ ] AC-13 — `Adr013Rule` è pura, copre i tre esiti nei test e restituisce i motivi.
+      - [ ] Nessuna diagnostica, `swift format lint --strict` a 0.
+
+      ## Blockers
+      None.
+    ref: TASK-06
+  - id: TASK-07
+    title: Integrazione sui binari reali - catena judge, read, roundtrip, interference e run-all ridotto, con oracoli di AC-10 e AC-11 e controlli negativi
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      Una suite d'integrazione esegue `xmpbench` e `xmpwriter` costruiti da `swift test`, in directory temporanee, e dimostra sui processi reali che:
+
+      - la catena produce un JSON valido con la decisione;
+      - le intrusioni non coordinate a P2 con `rename` risultano **non rilevate**, cioè il banco sa vedere un fallimento;
+      - quelle coordinate risultano attese, senza perdite né conflitti.
+
+      ## Read
+      - `Spikes/02-fsevents-identity/Tests/ProbeKitTests/FsbenchIntegrationTests.swift` e `TestSupport.swift` (`runFsbench`, timeout).
+      - `Spikes/03-xmp-roundtrip/Sources/XMPKit/RunAll.swift`, `InterferenceTrials.swift`, `Measurement.swift`.
+      - Questo piano: § *Mappa delle evidenze di accettazione*, righe AC-3, AC-4, AC-6, AC-9, AC-10 e AC-11.
+
+      ## Change
+      - File nuovo: `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/XmpbenchIntegrationTests.swift`.
+      - `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/TestSupport.swift`: aggiungi `runXmpbench(_ args:env:timeout:)` con le variabili `XMPBENCH_DATA_DIR` e `XMPBENCH_RUNS_DIR` impostate su directory temporanee.
+      - **Non-obiettivi:**
+        - nessuna scrittura in `Spikes/03-xmp-roundtrip/runs/`, `.data/` o `measurements/` reali;
+        - nessuna modifica ai sorgenti, salvo correggere un difetto trovato, nel task che possiede il file.
+
+      ## Steps
+      1. `runXmpbench`: esegue `XMPPaths.packageRoot/.build/debug/xmpbench` con timeout, di 300 s per `run-all`, e restituisce stato, stdout e stderr.
+      2. Test, ciascuno con una directory temporanea propria:
+         - **catena ridotta:** `run-all --repetitions 2 --unknown-trials 3`. Attese:
+           - stato 0;
+           - riga `ESITO ADR-013 (confermato|emendato|non-supportabile)`;
+           - il JSON indicato da `MISURA` si decodifica come `XMPMeasurement`, con 7 prove, 12 campi, 32 celle da 2 ripetizioni, `decision` uguale ad `Adr013Rule.decide` ricalcolata e `measurementId` valido;
+           - l'area di lavoro è rimossa.
+         - **AC-3, AC-4 sul binario:** `judge` su `foto.jpg` e su `foto.heic` con rating diversi, poi `read` di entrambe. Attese: due righe `LETTURA` con i rating chiesti, nessun `foto.xmp`, immagini con lo SHA-256 del manifest.
+         - **AC-6 sul binario:** `judge --reject on` e poi `judge --reject off`, come due invocazioni separate su `rosso.jpg`. Dopo la prima, `read` dà `etichetta=Reject etichetta-precedente=Red`; dopo la seconda, `etichetta=Red etichetta-precedente=assente rating=2`.
+         - **AC-9 sul binario:** `judge` su `rotto.jpg`: stato 4, riga `MALFORMATO`, sidecar con lo SHA-256 del manifest.
+         - **AC-11, controllo negativo:** `interference --mode non-coordinata --point P2-fra-controllo-e-sostituzione --strategy rename --content conserva --repetitions 2`. Nel JSON parziale, 2 ripetizioni su 2 con `detection = non-rilevata`, `silentLoss = true`, `finalHasWriterMark = false` e `previousRecovered = assente`.
+         - **AC-11, rilevamento:** la stessa cella con `--strategy swap`. Attese: 2/2 `alla-sostituzione`, `silentLoss = false`, `writerVersionPreserved = true` e `previousRecovered = recuperata`. Poi `--point P3-fra-sostituzione-e-verifica --strategy rename`: 2/2 `alla-verifica`.
+         - **AC-11, punto P4:** `--point P4-dopo-la-verifica --content cieco --strategy rename`: `detection = non-rilevata` e `nextAccessDetected = true` in 2/2.
+         - **AC-10:** `interference --mode coordinata --point P2-fra-controllo-e-sostituzione --content conserva --repetitions 2`, entrambe le strategie. Attese, in 4 su 4: `coordinationWaitObserved = true`, `conflictDeclared = false`, `finalHasBenchValue = true`, `finalHasWriterMark = true` e `silentLoss = false`.
+         - **Errore del banco esplicito:** `XMPWRITER_PATH=/percorso/inesistente` con una cella non coordinata. Attesa: stato diverso da 0 e messaggio con la cella, nessun JSON scritto.
+
+      ## Verify
+      - Esegui, con un timeout di almeno 900 s, `swift test --package-path Spikes/03-xmp-roundtrip --filter XmpbenchIntegrationTests`. Attesa: verdi.
+      - Esegui `git status --porcelain -- Spikes/03-xmp-roundtrip/measurements Spikes/03-xmp-roundtrip/runs`. Attesa: nessun output, perché nessun file è stato scritto nelle directory reali.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-3, AC-4, AC-6, AC-9 — confermati sui binari reali, con processi separati per AC-6.
+      - [ ] AC-10 — un intruso coordinato a P2 attende il rilascio e lascia nel file sia il valore del banco sia il proprio marchio, senza conflitti dichiarati.
+      - [ ] AC-11 — il controllo negativo mostra la perdita silenziosa con `rename` a P2; `swap` a P2 e la verifica a P3 la rilevano; a P4 la rileva solo l'accesso successivo.
+      - [ ] AC-13 — la decisione nel JSON coincide con la regola ricalcolata.
+      - [ ] Un intruso che non parte è un errore del banco, non un esito.
+
+      ## Blockers
+      None.
+    ref: TASK-07
+  - id: TASK-08
+    title: PROCEDURE.md, esecuzione completa, misura versionata, RESULT.md con l'esito su ADR-013 e SINTESI.md
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-07
+    body: |-
+      ## Objective
+      Il cancello ha il suo esito scritto:
+
+      - `PROCEDURE.md` permette a un altro sviluppatore di ripetere tutto;
+      - una misura completa è versionata in `measurements/`;
+      - `RESULT.md` riporta ogni numero richiesto da AC-8…AC-13, preso dal JSON, e chiude con l'esito su ADR-013;
+      - `SINTESI.md` lo riassume in una pagina.
+
+      ## Read
+      - `Spikes/02-fsevents-identity/PROCEDURE.md`, `RESULT.md`, `SINTESI.md` e `Spikes/04-crash-recovery/RESULT.md` § *Configurazione* e § *Limiti dichiarati*: forma, tono e livello di dettaglio da seguire.
+      - Questo piano: § *Limiti dichiarati, che `RESULT.md` deve riportare*, § *Regola dell'esito su ADR-013*, § *Decisioni architetturali* e il paragrafo *Incoerenze residue del PRD 1.4* in § *Impatto sulla Wiki*.
+      - `docs/PRD.md`: ADR-013, FR-048, FR-049, FR-052, NFR-A8, NFR-I7, NFR-I9 e § *Rischi Principali*, rischio di interoperabilità.
+
+      ## Change
+      - File nuovi sotto `Spikes/03-xmp-roundtrip/`: `PROCEDURE.md`, `RESULT.md`, `SINTESI.md`, `measurements/<measurementId>.json`.
+      - `Spikes/03-xmp-roundtrip/README.md`: collegamenti ai tre documenti e alla misura.
+      - **Non-obiettivi:**
+        - non modificare `docs/PRD.md`: il testo di sostituzione resta in `RESULT.md`;
+        - non correggere a mano il JSON. Se un numero è sbagliato, si corregge il documento o si ripete la misura.
+
+      ## Steps
+      1. Scrivi `PROCEDURE.md`:
+         - prerequisiti: macOS 15+, Command Line Tools con Swift 6.4, nessun `sudo`, disco interno APFS;
+         - build e test;
+         - **dimostrazione manuale** di *Dimostra*, con i comandi esatti:
+           - `verify-fixtures`;
+           - `roundtrip --repetitions 1`;
+           - `interference --mode coordinata --repetitions 3`;
+           - `interference --mode non-coordinata --repetitions 3`;
+           - come leggere le righe `INTERFERENZA`;
+         - esecuzione completa con `run-all --repetitions 20`, e copia del JSON in `measurements/`;
+         - chiusura, cioè quali file versionare.
+      2. Esegui da `/Users/gia/iMAGE_Surfer`: `swift build --package-path Spikes/03-xmp-roundtrip -c debug && Spikes/03-xmp-roundtrip/.build/debug/xmpbench run-all --repetitions 20 --unknown-trials 20 --grace-ms 200`. Il timeout è di almeno 1800 s. Salva lo stdout completo in `Spikes/03-xmp-roundtrip/runs/run-all-<measurementId>.log`, che non si versiona.
+      3. Copia il JSON indicato da `MISURA` in `Spikes/03-xmp-roundtrip/measurements/`. È l'**unica** misura versionata.
+      4. Scrivi `RESULT.md` con queste sezioni, con questi titoli esatti, perché TASK-09 li usa:
+         1. `# Cancello 3 — Protocollo di scrittura del sidecar XMP con uno scrittore simulato`, poi un'introduzione di tre frasi: cosa misura, che ogni numero viene dal JSON versionato, che il testo di sostituzione non è applicato al PRD.
+         2. `## Configurazione`: tabella `| Campo | Valore |` con `measurementId`, JSON versionato, modello, macOS e build dell'host, volume (APFS interno, con il percorso `.data/lavoro`), digest del manifest, ripetizioni (5 per le prove, 20 per i campi, 20 per cella), grazia, inizio e durata.
+         3. `## Limiti dichiarati`: gli 8 limiti del piano, numerati, più ogni limite emerso durante la misura.
+         4. `## Nome del sidecar`: tabella `| Prova | Criterio | Ripetizioni | Riuscite | Oracoli |` con `R01-nome` e `R02-stessa-radice`.
+         5. `## Scarto ed etichetta`: la stessa tabella con `R03`, `R04` e `R05`, poi la tabella `| Variante | Atteso | Osservato |` delle sette varianti e dei due file estranei.
+         6. `## Campi sconosciuti`: tabella `| Campo | Prove | Sopravvissuto invariato |`, una riga per ciascuna delle 12 chiavi, nella forma «19/20» quando non è tutto.
+         7. `## Sidecar malformato`: file, motivo testuale, «riscritto: no», «byte per byte identico: sì», residui.
+         8. `## Scrittore coordinato`: tabella `| Punto | Strategia | Contenuto | Ripetizioni | Nessun valore perso e nessun conflitto | Valore perso o conflitto | Attesa del coordinamento osservata |`, 16 righe, poi un paragrafo che spiega le righe `cieco`.
+         9. `## Scrittore non coordinato`: tabella `| Punto | Strategia | Contenuto | Ripetizioni | Rilevata al controllo | Rilevata alla sostituzione | Rilevata dalla verifica | Non rilevata | Perdite silenziose | Versione precedente recuperata integralmente | Rilevata all'accesso successivo |`, 16 righe. Dopo la tabella, una frase per punto che dica quale livello rileva e perché.
+         10. `## Interoperabilità non misurata`: contiene **testualmente** «Nessuno strumento reale è stato usato.» e «L'interoperabilità con Bridge, Lightroom, darktable e digiKam — lettura di `foto.jpg.xmp` e dell'etichetta `Reject` — resta non misurata.», e dice che lo scrittore simulato è generico e non imita nessuno di essi. Aggiunge il rischio residuo del PRD: gli strumenti che cercano `foto.xmp`.
+         11. `## Esito su ADR-013`: la riga `ADR-013: **confermato**`, `ADR-013: **emendato**` oppure `ADR-013: **non supportabile nella forma promessa**`, uguale alla decisione del JSON. Poi i motivi della regola, uno per riga. Poi, a seconda dell'esito:
+             - **confermato**: il paragrafo «Testo confermato» con le precisazioni misurate, cioè il controllo per campi del giudizio, il campo privato dell'etichetta precedente e P4 rilevato all'accesso successivo;
+             - **emendato**: il paragrafo «Testo di sostituzione proposto», cioè il testo completo di ADR-013 riscritto, con la strategia vincente e il suo limite di volume, il controllo per campi, il campo privato e il contratto verso l'utente;
+             - **non supportabile**: il paragrafo «Contratto ridotto da dichiarare all'utente», che sostituisce quello attuale e nomina le finestre scoperte.
+
+             In tutti i casi chiudi con il paragrafo «Frasi del PRD da allineare», che cita le due incoerenze residue: § *Nuove Direzioni Scoperte* e NFR-I9.
+      5. Scrivi `SINTESI.md`: una pagina con la domanda del cancello, l'esito su ADR-013, i tre numeri decisivi (P2 con `rename`, P2 con `swap`, AC-10) e i limiti principali.
+      6. Esegui `swift test --package-path Spikes/03-xmp-roundtrip` per l'intera suite. Se fallisce un test che legge `RESULT.md`, correggi il documento.
+
+      ## Verify
+      - Esegui `ls Spikes/03-xmp-roundtrip/measurements/ | wc -l`. Attesa: `1`.
+      - Esegui `python3 -c "import json,sys; m=json.load(open(sys.argv[1])); print(len(m['roundtrip']), len(m['unknownFields']), len(m['interference']), set(len(c['reps']) for c in m['interference']), m['decision']['outcome'])" Spikes/03-xmp-roundtrip/measurements/*.json`. Attesa: `7 12 32 {20} <esito>`.
+      - Esegui `grep -cE '^ADR-013: \*\*(confermato|emendato|non supportabile nella forma promessa)\*\*$' Spikes/03-xmp-roundtrip/RESULT.md`. Attesa: `1`.
+      - Esegui `grep -c "Nessuno strumento reale è stato usato." Spikes/03-xmp-roundtrip/RESULT.md`. Attesa: `1`.
+      - Esegui `git diff --name-only -- docs/PRD.md`. Attesa: nessun output.
+
+      ## Done
+      - [ ] AC-8 — `RESULT.md` § *Campi sconosciuti* riporta 12 campi, con prove e riuscite.
+      - [ ] AC-9 — § *Sidecar malformato* riporta motivo, nessuna riscrittura e l'identità byte per byte.
+      - [ ] AC-10 — § *Scrittore coordinato* riporta i conteggi per le 16 celle coordinate.
+      - [ ] AC-11 — § *Scrittore non coordinato* riporta, per i quattro punti, le rilevate, le non rilevate e le recuperate integralmente.
+      - [ ] AC-12 — § *Interoperabilità non misurata* contiene le due frasi fisse e la dichiarazione di non imitazione.
+      - [ ] AC-13 — § *Esito su ADR-013* ha una sola riga di esito, uguale al JSON, seguita dal testo confermato, dal testo di sostituzione o dal contratto ridotto.
+      - [ ] `PROCEDURE.md` è ripetibile senza `sudo`, una sola misura è versionata, e `docs/PRD.md` è invariato.
+
+      ## Blockers
+      None.
+    ref: TASK-08
+  - id: TASK-09
+    title: Tracciabilità eseguibile di RESULT.md verso la misura versionata, in entrambe le direzioni, con l'esito su ADR-013 ricalcolato e i controlli negativi
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-08
+    body: |-
+      ## Objective
+      `ResultTraceabilityTests` dimostra che:
+
+      - ogni riga delle tabelle di `RESULT.md` trova la sua prova nel JSON di `measurements/`, con conteggi identici;
+      - ogni prova, campo e cella del JSON ha la sua riga;
+      - l'esito su ADR-013 coincide con `Adr013Rule.decide` ricalcolata;
+      - le frasi fisse di AC-12 sono presenti.
+
+      Ogni controllo è capace di fallire, e lo dimostrano copie alterate in memoria.
+
+      ## Read
+      - `Spikes/02-fsevents-identity/Tests/ProbeKitTests/ResultTraceabilityTests.swift` e `RedactionTests.swift`: struttura a funzioni pure che restituiscono rilievi, lettura delle tabelle per sezione, controlli negativi e ricerca di indirizzi e-mail.
+      - `Spikes/03-xmp-roundtrip/RESULT.md` e `measurements/*.json`.
+      - `Spikes/03-xmp-roundtrip/Sources/XMPKit/Adr013Rule.swift` e `Measurement.swift`.
+
+      ## Change
+      - File nuovi in `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/`: `ResultTraceabilityTests.swift`, `RedactionTests.swift`.
+      - `TestSupport.swift`: l'helper che estrae una tabella markdown dal titolo di sezione e dall'inizio dell'intestazione, copiato dallo Spike 02 e dichiarato come copia.
+      - **Non-obiettivi:**
+        - nessuna tolleranza sui conteggi;
+        - nessuna modifica al JSON. Un rilievo si corregge in `RESULT.md`.
+
+      ## Steps
+      1. Carica l'unico JSON di `measurements/`. Se ce n'è più di uno, o nessuno, è un rilievo. Il `measurementId` deve essere valido e uguale al nome del file.
+      2. Scrivi una funzione pura per ciascuna sezione, che restituisce `[String]` di rilievi:
+         - `configuration`: `measurementId`, digest del manifest, uguale anche a `Fixtures.manifestDigest()` corrente, ripetizioni e grazia;
+         - `roundtripRows`: per `R01`…`R07`, il numero di ripetizioni e di riuscite di § *Nome del sidecar* e § *Scarto ed etichetta*, uguale al JSON. Le varianti di `R05`: atteso e osservato uguali al `Check` corrispondente;
+         - `unknownFieldRows`: le 12 chiavi, nella forma `n/m`, uguali a `survived/trials`, in entrambe le direzioni;
+         - `malformedSection`: motivo testuale uguale a `malformed.reason`, `rewritten = false`, `unchanged = true`;
+         - `coordinatedRows`: 16 righe, una per cella `coordinata`. Le colonne sono ricalcolate dal JSON:
+           - «nessun valore perso e nessun conflitto» = ripetizioni con `!conflictDeclared && finalHasBenchValue && finalHasWriterMark`;
+           - «valore perso o conflitto» = il complemento;
+           - «attesa osservata» = conteggio di `coordinationWaitObserved == true`, oppure `—` per P1 e P4;
+         - `uncoordinatedRows`: 16 righe, con i conteggi per `detection`, `silentLoss`, `previousRecovered == recuperata` e `nextAccessDetected == true`;
+         - `adrOutcome`: esiste una sola riga `ADR-013: **…**`. La sua etichetta corrisponde a `Adr013Rule.decide(json).outcome` (`confermato` → `confermato`, `emendato` → `emendato`, `non-supportabile` → `non supportabile nella forma promessa`), ed è uguale a `json.decision.outcome`. Ogni motivo del JSON compare nella sezione. A seconda dell'esito è presente il paragrafo «Testo confermato», «Testo di sostituzione proposto» o «Contratto ridotto da dichiarare all'utente»;
+         - `interoperability`: § *Interoperabilità non misurata* contiene le due frasi fisse di TASK-08 e i nomi Bridge, Lightroom, darktable e digiKam. Nessuna riga del documento contiene «imita» senza una negazione nella stessa frase.
+      3. Test positivi: ogni funzione applicata a `RESULT.md` restituisce un elenco vuoto.
+      4. Controlli negativi, su copie in memoria:
+         - un conteggio di § *Scrittore non coordinato* aumentato di 1;
+         - una riga di § *Campi sconosciuti* rimossa;
+         - l'esito ADR-013 cambiato;
+         - la frase su Bridge rimossa;
+         - una cella in più nel JSON senza riga.
+
+         Ciascuno produce **almeno un** rilievo nominato.
+      5. `RedactionTests`: `RESULT.md`, `SINTESI.md` e `PROCEDURE.md` non contengono indirizzi e-mail, né il nome utente della macchina in un percorso `/Users/<nome>`.
+
+      ## Verify
+      - Esegui `swift test --package-path Spikes/03-xmp-roundtrip --filter "ResultTraceabilityTests|RedactionTests"`. Attesa: verdi, con i controlli negativi inclusi.
+      - Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+
+      ## Done
+      - [ ] AC-8, AC-10, AC-11 — ogni numero delle tre tabelle è uguale al JSON, in entrambe le direzioni, e un numero alterato è rilevato.
+      - [ ] AC-12 — le frasi fisse e i quattro strumenti sono presenti, e nessuna frase presenta lo scrittore simulato come imitazione.
+      - [ ] AC-13 — l'esito di `RESULT.md` coincide con la regola ricalcolata e con il JSON, e un esito alterato è rilevato.
+      - [ ] I documenti pubblicati non contengono dati personali.
+
+      ## Blockers
+      None.
+    ref: TASK-09
+  - id: TASK-10
+    title: Wiki - crea la pagina di decisione decisions/xmp-sidecar-write-protocol con l'esito misurato su ADR-013
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-09
+    body: |-
+      ## Objective
+      Esiste la pagina `decisions/xmp-sidecar-write-protocol`, `type: decision` con `decision_status: accepted`. Registra la decisione su ADR-013 come chiusa dal cancello n°3, con:
+
+      - nome del sidecar e rappresentazione dello scarto;
+      - conservazione dell'etichetta di terzi nel campo privato;
+      - controllo della versione per campi del giudizio;
+      - strategia di sostituzione e punti della finestra coperti;
+      - contratto verso l'utente e limiti di misura.
+
+      Ogni numero viene da `RESULT.md`.
+
+      ## Read
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md`, § *Architectural decisions*: frontmatter, i cinque marcatori di sezione e il ruolo di `sources`.
+      - `docs/wiki/decisions/recoverable-file-batches.md`: forma di riferimento, cioè introduzione con configurazione, Contesto, Decisione, Alternative valutate, Conseguenze, Verifica e Concetti collegati.
+      - `Spikes/03-xmp-roundtrip/RESULT.md`, tutte le sezioni, e `SINTESI.md`.
+      - Questo piano: § *Decisioni architetturali*.
+
+      ## Change
+      - File nuovo: `docs/wiki/decisions/xmp-sidecar-write-protocol.md`.
+      - `docs/wiki/index.md`: solo attraverso `archetipo wiki catalog`.
+      - **Non-obiettivi:**
+        - non modificare il PRD né le altre pagine di decisione;
+        - nessuna affermazione sugli strumenti reali oltre a «non misurata»;
+        - nessun blocco `review` scritto a mano.
+
+      ## Steps
+      1. Scrivi il frontmatter:
+         - `type: decision`, `status: generated`, `decision_status: accepted`;
+         - `title`: «Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato»;
+         - `description`: una frase che comincia con «ADR-013 <esito> dal cancello n°3;», con l'esito esatto di `RESULT.md`, e che nomina `foto.jpg.xmp`, `Reject` indipendente dalle stelle, la strategia adottata e i punti della finestra coperti;
+         - `sources`:
+           - `Spikes/03-xmp-roundtrip/RESULT.md`, `role: verification`;
+           - `Spikes/03-xmp-roundtrip/measurements/<measurementId>.json`, `role: verification`;
+           - `Spikes/03-xmp-roundtrip/Tests/XMPKitTests/ResultTraceabilityTests.swift`, `role: verification`;
+           - `Spikes/03-xmp-roundtrip/Sources/XMPKit/WriteProtocol.swift`, `role: implementation`;
+           - `Spikes/03-xmp-roundtrip/Sources/XMPKit/Judgment.swift`, `role: implementation`;
+           - `Spikes/03-xmp-roundtrip/Sources/XMPKit/Adr013Rule.swift`, `role: implementation`.
+      2. Introduzione: la fonte è `RESULT.md` con il `measurementId`; la configurazione è un volume APFS interno, con host, macOS e ripetizioni presi da § *Configurazione*.
+      3. Scrivi le sezioni, ciascuna preceduta dal suo marcatore `<!-- archetipo:wiki section=… -->`:
+         - **Contesto**:
+           - ADR-013 era l'ultimo ADR provvisorio;
+           - la revisione 1.4 ha deciso nome e scarto senza misurarli;
+           - il coordinamento è cooperativo, non impositivo;
+           - la scelta tocca il modello di dati persistente e la semantica di fallimento.
+         - **Decisione**:
+           - il nome `foto.jpg.xmp`, con l'esito di `R01` e `R02`;
+           - lo scarto come `xmp:Label = Reject`, esatto e indipendente da `xmp:Rating`, con `R03` e `R05`;
+           - l'etichetta di terzi conservata in `imgsurfer:LabelBeforeReject` nel sidecar stesso, con `R04` e due processi;
+           - il controllo della versione per campi del giudizio, con il ribasamento;
+           - la strategia di sostituzione adottata e la tabella riassuntiva per punto, presa da § *Scrittore non coordinato*: rilevate, non rilevate, perdite silenziose, recuperate integralmente;
+           - l'esito coordinato, da § *Scrittore coordinato*;
+           - il contratto verso l'utente: conflitto visibile e recuperabilità, mai atomicità. Con un esito «non supportabile», qui va il contratto ridotto.
+         - **Alternative valutate**: le quattro del piano, da (a) a (d), ciascuna con il motivo e, dove esiste, il numero misurato che la scarta. Per esempio, per `rename` il conteggio di P2.
+         - **Conseguenze**, positive, negative e operative:
+           - il pacchetto `Sidecar` della Tappa 2;
+           - la dipendenza da APFS se vince `swap`;
+           - il campo privato esposto agli strumenti che non conservano i campi sconosciuti;
+           - P4 rilevato solo all'accesso successivo;
+           - le due frasi del PRD da allineare.
+         - **Verifica**: `RESULT.md` con le sezioni citate, la misura versionata, `ResultTraceabilityTests`, `Adr013RuleTests` e `WriteProtocolTests`, e gli 8 limiti dichiarati, in particolare **interoperabilità con Bridge, Lightroom, darktable e digiKam non misurata**.
+         - `## Concetti collegati`: [Mappa dei contesti](/architecture/context-map.md), area *Sidecar*; [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md), il sidecar nei lotti; [PRD di iMAGE Surfer](/references/prd.md).
+      4. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true` e nessun rilievo `error` su `decisions/xmp-sidecar-write-protocol`.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated decisions/xmp-sidecar-write-protocol`. Attesa: stato 0.
+      - Esegui `grep -c "archetipo:wiki section=" docs/wiki/decisions/xmp-sidecar-write-protocol.md`. Attesa: `5`.
+      - Esegui `grep -c "non misurata" docs/wiki/decisions/xmp-sidecar-write-protocol.md`. Attesa: almeno `1`.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato in `decisions/xmp-sidecar-write-protocol`: ADR-013 chiuso dal cancello n°3, con l'esito di `RESULT.md` e le regole misurate.
+      - [ ] Evidenza: `sources` cita `RESULT.md`, la misura, la suite di tracciabilità e i sorgenti del protocollo, e ogni numero della pagina è in `RESULT.md`.
+      - [ ] La pagina ha le cinque sezioni del contratto, `decision_status: accepted`, e `state: generated` in `archetipo wiki status`.
+
+      ## Blockers
+      None.
+    ref: TASK-10
+  - id: TASK-11
+    title: Wiki - aggiorna overview con il quarto banco, il coordinamento misurato e ADR-013 chiuso dal cancello n°3
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `overview` smette di affermare quattro cose:
+
+      - che i pacchetti di verifica sono «tutti e tre»;
+      - che il coordinamento tra processi è «assente» dal repository;
+      - che il cancello n°3 è un «round-trip XMP con strumenti reali»;
+      - che il cancello n°3 e ADR-013 restano aperti.
+
+      Al loro posto riporta il banco del cancello n°3 come materiale usa-e-getta e l'esito su ADR-013, con il rimando alla pagina di decisione.
+
+      ## Read
+      - `docs/wiki/overview.md`, in particolare:
+        - § *Stack*: l'elenco dei pacchetti, «Tutti e tre sono **dichiaratamente usa-e-getta**», le righe *Coordinamento tra processi*, *Persistenza* e *Test* della tabella;
+        - § *Ambito della mappa ed esclusioni*: la voce 3 dell'elenco dei cancelli e «Resta aperto il solo cancello n°3, e con lui ADR-013»;
+        - la **Nota sull'ancoraggio delle evidenze**;
+        - il frontmatter `sources` e `## Concetti collegati`.
+      - `Spikes/03-xmp-roundtrip/README.md`, `RESULT.md` § *Esito su ADR-013* e § *Interoperabilità non misurata*.
+      - `docs/wiki/decisions/xmp-sidecar-write-protocol.md`.
+
+      ## Change
+      - `docs/wiki/overview.md`: solo le frasi e le righe elencate qui sotto, più il frontmatter `sources` e, se non è più esatto, `description`.
+      - **Non-obiettivi:**
+        - non riscrivere *Scopo* e *Attori*;
+        - non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset overview`.
+      2. In `sources` aggiungi `- path: Spikes/03-xmp-roundtrip` con `role: implementation`.
+      3. In § *Stack*:
+         - aggiungi all'elenco `Spikes/03-xmp-roundtrip/`, il **banco del cancello tecnico n°3**: libreria `XMPKit`, eseguibili `xmpbench` e `xmpwriter` (lo scrittore simulato) e suite `XMPKitTests`. Non ha dipendenze esterne né dagli altri pacchetti;
+         - cambia «Tutti e tre» in «Tutti e quattro», e aggiungi alla frase successiva «nel quarto, pacchetto XMP, protocollo di scrittura e scrittore simulato»;
+         - riga *Coordinamento tra processi*: `NSFileCoordinator` usato dal banco del cancello n°3 come **strumento di misura**, fra due processi, con il rimando a [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md). Nessun sidecar di prodotto;
+         - riga *Persistenza*: aggiungi che il sidecar XMP esiste solo come fixture e materiale di misura del banco, e che SQLite e GRDB restano assenti;
+         - riga *Test*: aggiungi `XMPKitTests` all'elenco delle suite.
+      4. In § *Ambito della mappa ed esclusioni*:
+         - voce 3 dell'elenco: «protocollo di scrittura XMP con uno scrittore simulato, coordinato e non coordinato, senza strumenti reali (revisione 1.4 del PRD)»;
+         - sostituisci «Resta aperto il solo cancello n°3, e con lui ADR-013. …» con un blocco «Anche il **cancello n°3 ha un esito scritto**», in `Spikes/03-xmp-roundtrip/RESULT.md`, con queste voci:
+           - ADR-013 <esito esatto> e il collegamento alla pagina di decisione;
+           - una frase sull'esito per punto della finestra;
+           - il testo di sostituzione, o il contratto ridotto, è in `RESULT.md` e non è applicato al PRD;
+           - l'interoperabilità con gli strumenti reali resta **non misurata**;
+         - aggiungi una frase: con il cancello n°3 tutti e quattro i cancelli di Tappa 0 hanno un esito scritto;
+         - aggiorna la **Nota sull'ancoraggio delle evidenze**: le directory sorgente reali sono quattro, e si aggiunge `Spikes/03-xmp-roundtrip`.
+      5. In `## Concetti collegati` aggiungi la pagina di decisione, con la nota «ADR-013, chiuso dal cancello n°3».
+      6. Se il `description` non è più esatto, aggiornalo ed esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated overview`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -c "03-xmp-roundtrip" docs/wiki/overview.md`. Attesa: almeno 3.
+      - Esegui `grep -n -E "Resta aperto il solo cancello n°3|round-trip XMP con strumenti reali|Tutti e tre sono" docs/wiki/overview.md`. Attesa: nessun output.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato in `overview`:
+        - i banchi di verifica sono quattro, e il codice di prodotto continua a non esserci;
+        - il coordinamento è misurato dal banco, non implementato nel prodotto;
+        - ADR-013 è chiuso dal cancello n°3, con l'interoperabilità dichiarata non misurata.
+      - [ ] Evidenza: `sources` cita `Spikes/03-xmp-roundtrip`, e il corpo rimanda alla pagina di decisione.
+      - [ ] `archetipo wiki status` riporta `overview` con `state: generated`.
+
+      ## Blockers
+      None.
+    ref: TASK-11
+  - id: TASK-12
+    title: Wiki - aggiorna engineering/code-map con il pacchetto Spikes/03-xmp-roundtrip fuori dalla mappa dei domini
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `engineering/code-map` smette di affermare che i banchi di verifica sono tre, e descrive il quarto pacchetto come codice non mappato e usa-e-getta, con la decisione durevole che ne deriva. La voce `coverage` del confine `Spikes` resta `excluded`.
+
+      ## Read
+      - `docs/wiki/engineering/code-map.md`:
+        - il frontmatter: `description` («tutto il codice del repository sta nei tre banchi»), `sources` e la `note` della voce `coverage` `Spikes`;
+        - § *Da dominio a codice*: «tre pacchetti Swift di verifica» e «una libreria (`BenchKit`, `ProbeKit` o `CrashKit`)»;
+        - § *Codice condiviso*: «Nessuno nemmeno fra i tre banchi» e l'elenco delle parti copiate;
+        - § *Codice non mappato*, § *Copertura* e `## Concetti collegati`.
+      - `Spikes/03-xmp-roundtrip/README.md` e `Package.swift`.
+      - L'uscita di `archetipo wiki --project-root /Users/gia/iMAGE_Surfer inspect`, per il numero aggiornato di file Swift del confine `Spikes`.
+
+      ## Change
+      - `docs/wiki/engineering/code-map.md`: solo le frasi elencate, il frontmatter `description`, `sources` e la `note` della voce `coverage`.
+      - **Non-obiettivi:**
+        - la voce `coverage` resta `kind: boundary`, `path: Spikes`, `status: excluded`;
+        - nessuna riga di dominio nella tabella;
+        - non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset engineering/code-map`.
+      2. Frontmatter:
+         - `description`: «tre banchi» diventa «quattro banchi», e «cancelli n°1, n°2 e n°4» diventa «cancelli n°1, n°2, n°3 e n°4»;
+         - `sources`: aggiungi `- path: Spikes/03-xmp-roundtrip` con `role: implementation`;
+         - `note` di `coverage`: aggiungi `Spikes/03-xmp-roundtrip, cancello n°3` all'elenco, e `decisions/xmp-sidecar-write-protocol` all'elenco delle pagine di conoscenza durevole.
+      3. § *Da dominio a codice*: i pacchetti sono **quattro**; aggiungi `Spikes/03-xmp-roundtrip/`, il banco del protocollo di scrittura XMP del cancello n°3, e `XMPKit` all'elenco delle librerie.
+      4. § *Codice condiviso*:
+         - «fra i quattro banchi»;
+         - aggiungi che il banco n°3 ha ripreso dal n°2 il blocco del manifest, `HostFingerprint`, `ProcessRunner`, lo schema del manifest delle fixture e gli helper dei test che leggono `RESULT.md`, copiati e non importati;
+         - aggiungi che `XMPKit` è condivisa da `xmpbench`, `xmpwriter` e `XMPKitTests`.
+      5. § *Codice non mappato*: aggiungi la voce `Spikes/03-xmp-roundtrip/`, con la stessa struttura delle altre:
+         - libreria `XMPKit`: pacchetto XMP con `XMLDocument`, giudizio, campi sconosciuti, nome del sidecar, protocollo di scrittura con due strategie, prove e regola dell'esito;
+         - eseguibile `xmpbench`;
+         - eseguibile `xmpwriter`, lo scrittore simulato generico;
+         - suite `XMPKitTests`, che dipende da entrambi gli eseguibili;
+         - fixture e misura versionate.
+
+         Dichiara che il banco è usa-e-getta, che non anticipa il pacchetto `Sidecar` e che la decisione durevole è [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md).
+      6. § *Copertura*:
+         - aggiorna il numero di file Swift del confine `Spikes` con il valore restituito da `archetipo wiki inspect`;
+         - «tre banchi» diventa «quattro»;
+         - aggiungi la quinta pagina di decisione;
+         - aggiungi `XMPKitTests` all'inventario delle suite;
+         - aggiungi `Spikes/03-xmp-roundtrip` alla frase sull'ancoraggio.
+      7. `## Concetti collegati`: aggiungi la pagina di decisione, con la nota «la decisione derivata dal banco del cancello n°3».
+      8. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated engineering/code-map`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -n -E "tre banchi|tre pacchetti|fra i tre" docs/wiki/engineering/code-map.md`. Attesa: nessun output.
+      - Esegui `grep -c "03-xmp-roundtrip" docs/wiki/engineering/code-map.md`. Attesa: almeno 4.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato in `engineering/code-map`: i banchi sono quattro, `Spikes/03-xmp-roundtrip` è descritto come codice non mappato, e la sua decisione durevole è collegata.
+      - [ ] Evidenza: `sources` cita `Spikes/03-xmp-roundtrip`, la nota di `coverage` lo elenca, e il conteggio di § *Copertura* viene da `archetipo wiki inspect`.
+      - [ ] `archetipo wiki status` riporta `engineering/code-map` con `state: generated`.
+
+      ## Blockers
+      None.
+    ref: TASK-12
+  - id: TASK-13
+    title: Wiki - aggiorna operations/development con toolchain, comandi ed esito del cancello n°3 e la correzione del vincolo sul pannello metadati
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `operations/development` descrive il quarto banco, con build, test, dimostrazione e misura, chiude la riga 3 della tabella dei cancelli con la formulazione della revisione 1.4, conta quattro suite e corregge il vincolo sul pannello metadati, che il cancello n°3 non misura.
+
+      ## Read
+      - `docs/wiki/operations/development.md`:
+        - § *Stato attuale*: i paragrafi sui tre pacchetti, il modello per i comandi e la tabella dei cancelli, riga 3: «Round-trip XMP con Bridge, Lightroom, darktable, digiKam, **incluso uno scrittore che ignora il coordinamento di sistema**»;
+        - i paragrafi sul materiale versionato dei cancelli 1, 2 e 4;
+        - § *Test previsti*: «Le suite reali del repository sono tre»;
+        - § *Esecuzione e vincoli operativi*: «**aggiornamento del pannello metadati**: resta subordinato al cancello n°3, ancora aperto, e alla costruzione»;
+        - il frontmatter `sources` e `## Concetti collegati`.
+      - `Spikes/03-xmp-roundtrip/PROCEDURE.md`, `README.md` e `RESULT.md` § *Configurazione* ed § *Esito su ADR-013*.
+
+      ## Change
+      - `docs/wiki/operations/development.md`: solo i punti elencati, più `sources`.
+      - **Non-obiettivi:**
+        - non toccare § *Build previsto* e § *Distribuzione prevista*, salvo la frase sui Command Line Tools se cita un numero di banchi;
+        - non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset operations/development`.
+      2. `sources`: aggiungi `- path: Spikes/03-xmp-roundtrip` con `role: implementation`.
+      3. § *Stato attuale*: dopo il paragrafo sul banco n°2 aggiungi il paragrafo sul **quarto pacchetto SwiftPM**, `Spikes/03-xmp-roundtrip/`, senza dipendenze esterne né dagli altri banchi. Riporta il blocco di comandi preso da `PROCEDURE.md`:
+
+         ```sh
+         swift build --package-path Spikes/03-xmp-roundtrip
+         swift test  --package-path Spikes/03-xmp-roundtrip
+         Spikes/03-xmp-roundtrip/.build/debug/xmpbench verify-fixtures
+         Spikes/03-xmp-roundtrip/.build/debug/xmpbench interference --mode non-coordinata --repetitions 3
+         Spikes/03-xmp-roundtrip/.build/debug/xmpbench run-all --repetitions 20
+         ```
+
+         Aggiungi i prerequisiti: nessun `sudo`, nessun volume esterno, disco interno APFS. Aggiungi la durata della misura completa, da `RESULT.md` § *Configurazione*.
+      4. Tabella dei cancelli, riga 3: «Protocollo di scrittura XMP con uno **scrittore simulato**, coordinato e non coordinato, senza strumenti reali (revisione 1.4 del PRD) — **concluso**: esito in `Spikes/03-xmp-roundtrip/RESULT.md`, ADR-013 **<esito esatto>**», più una frase sul risultato per punto della finestra, la dichiarazione «interoperabilità con Bridge, Lightroom, darktable e digiKam non misurata» e il collegamento [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md).
+      5. Dopo il paragrafo sul materiale del cancello 4, aggiungi che il materiale del cancello 3 è versionato: le fixture in `Spikes/03-xmp-roundtrip/fixtures/` e la misura citata da `RESULT.md` in `measurements/`. Non sono versionati `.data/` e `runs/`.
+      6. § *Test previsti*:
+         - «Le suite reali del repository sono quattro»;
+         - aggiungi il paragrafo `XMPKitTests`, eseguito con `swift test --package-path Spikes/03-xmp-roundtrip`, che copre: pacchetto XMP e giudizio; protocollo con i controlli negativi; integrazione sui due binari; tracciabilità di `RESULT.md` verso la misura versionata.
+      7. § *Esecuzione e vincoli operativi*:
+         - sostituisci la voce sul pannello metadati con: «**aggiornamento del pannello metadati**: resta subordinato alla costruzione. Nessun cancello lo misura: il cancello n°3 riguarda la scrittura del sidecar, non la vista dei metadati»;
+         - aggiungi fra i vincoli misurati una voce sul protocollo di scrittura del sidecar: i punti della finestra coperti e la strategia, da `RESULT.md`, valida per un volume APFS interno.
+      8. `## Concetti collegati`: aggiungi la pagina di decisione, con la nota «la decisione chiusa dal cancello n°3».
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated operations/development`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -n -E "Round-trip XMP con Bridge|suite reali del repository sono tre|subordinato al cancello n°3, ancora aperto" docs/wiki/operations/development.md`. Attesa: nessun output.
+      - Esegui `grep -c "03-xmp-roundtrip" docs/wiki/operations/development.md`. Attesa: almeno 5.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato in `operations/development`:
+        - il quarto banco ha comandi, prerequisiti e durata;
+        - la riga 3 dei cancelli è chiusa con l'esito su ADR-013 e la formulazione della 1.4;
+        - le suite sono quattro;
+        - il vincolo sul pannello metadati è corretto.
+      - [ ] Evidenza: `sources` cita `Spikes/03-xmp-roundtrip`, e i comandi coincidono con `PROCEDURE.md`.
+      - [ ] `archetipo wiki status` riporta `operations/development` con `state: generated`.
+
+      ## Blockers
+      None.
+    ref: TASK-13
+  - id: TASK-14
+    title: Wiki - aggiorna architecture/context-map con l'area Sidecar misurata e nessun ADR più provvisorio
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-10
+    body: |-
+      ## Objective
+      La pagina `architecture/context-map` smette di affermare che:
+
+      - ADR-013 resta provvisorio;
+      - l'area *Sidecar* non ha alcuna evidenza;
+      - nome del sidecar e rappresentazione dello scarto sono assunti da validare.
+
+      Registra invece il protocollo misurato dal cancello n°3 come evidenza di progettazione, non come codice di prodotto, con i limiti della misura.
+
+      ## Read
+      - `docs/wiki/architecture/context-map.md`:
+        - il frontmatter `description` («resta provvisorio il solo ADR-013»);
+        - § *Contesti*: il paragrafo sui banchi e la riga *Sidecar* della tabella, con «nessuna»;
+        - § *Incertezze*: la voce «**Resta provvisorio il solo ADR-013.**», la voce «**Il confine più incerto è quello tra sidecar, cache e stato durevole.**» e l'ultima voce sugli assunti da validare;
+        - `## Concetti collegati`.
+      - `Spikes/03-xmp-roundtrip/RESULT.md` § *Esito su ADR-013* e § *Limiti dichiarati*.
+      - `docs/wiki/decisions/xmp-sidecar-write-protocol.md`.
+
+      ## Change
+      - `docs/wiki/architecture/context-map.md`: solo i punti elencati e il `description`.
+      - **Non-obiettivi:**
+        - nessuna area promossa a contesto o a dominio;
+        - nessun nome di relazione DDD;
+        - non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. **Primo passo:** esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset architecture/context-map`.
+      2. `description`: sostituisci «ADR-009, ADR-007, ADR-011 e ADR-012 sono chiusi dai cancelli n°1, n°4 e n°2 e resta provvisorio il solo ADR-013» con «ADR-009, ADR-007, ADR-011, ADR-012 e ADR-013 sono chiusi dai quattro cancelli di Tappa 0 e nessun ADR resta provvisorio».
+      3. § *Contesti*:
+         - nel paragrafo sui banchi aggiungi quello del cancello n°3 (`Spikes/03-xmp-roundtrip/`);
+         - riga *Sidecar*, colonna «Evidenza attuale»: «nessun codice di prodotto, ma un **protocollo di scrittura misurato e chiuso** dal cancello n°3», con il collegamento alla pagina di decisione. Seguono, in una frase da `RESULT.md`: nome `foto.jpg.xmp`, `Reject` indipendente dalle stelle, etichetta di terzi conservata nel sidecar, strategia adottata, punti coperti, volume APFS interno, interoperabilità **non misurata**.
+      4. § *Incertezze*:
+         - sostituisci la voce «Resta provvisorio il solo ADR-013» con «**Nessun ADR resta provvisorio.**». Mantieni le frasi esistenti sugli esiti dei cancelli n°1, n°4 e n°2, e aggiungi ADR-013 (sidecar XMP) con l'esito esatto, da `Spikes/03-xmp-roundtrip/RESULT.md`. Aggiungi il limite: un solo volume APFS interno, uno scrittore simulato e nessuno strumento reale;
+         - alla voce «Il confine più incerto…» aggiungi una frase: il cancello n°3 ha misurato il protocollo di scrittura, ma **non** lo stato di sincronizzazione né l'invariante direzionale con `DurableState`, che restano da provare sul codice;
+         - nell'ultima voce, togli «convenzione di nome del sidecar, rappresentazione dello scarto» dall'elenco degli assunti da validare. Aggiungi che sono decisi dalla revisione 1.4 e provati dal cancello n°3 nel ciclo di scrittura e lettura del banco, e che la loro lettura da parte degli strumenti reali resta un **rischio dichiarato non verificato**.
+      5. `## Concetti collegati`: aggiungi la pagina di decisione, con la nota «ADR-013 chiuso dal cancello n°3».
+      6. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated architecture/context-map`. Attesa: stato 0.
+      - Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `ok: true`, nessun rilievo `error`.
+      - Esegui `grep -n -E "resta provvisorio il solo ADR-013|Resta provvisorio il solo ADR-013" docs/wiki/architecture/context-map.md`. Attesa: nessun output.
+      - Esegui `grep -c "xmp-sidecar-write-protocol" docs/wiki/architecture/context-map.md`. Attesa: almeno 2.
+
+      ## Done
+      - [ ] Il cambiamento di conoscenza è registrato in `architecture/context-map`:
+        - l'area *Sidecar* ha un protocollo misurato;
+        - nessun ADR è più provvisorio;
+        - nome e scarto non sono più assunti da validare, ma la loro interoperabilità è un rischio non verificato.
+      - [ ] Evidenza: i rimandi puntano a `Spikes/03-xmp-roundtrip/RESULT.md` e alla pagina di decisione.
+      - [ ] `archetipo wiki status` riporta `architecture/context-map` con `state: generated`.
+
+      ## Blockers
+      None.
+    ref: TASK-14
+  - id: TASK-15
+    title: Cancello finale - suite completa, stile, ambito, dimostrazione sui binari, Wiki e verifica che ogni task sia DONE prima della revisione
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-01
+      - TASK-02
+      - TASK-03
+      - TASK-04
+      - TASK-05
+      - TASK-06
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+      - TASK-11
+      - TASK-12
+      - TASK-13
+      - TASK-14
+    body: |-
+      ## Objective
+      Una sola esecuzione di controlli dimostra che:
+
+      - i tredici criteri di accettazione hanno evidenza verde;
+      - il pacchetto non ha diagnostiche;
+      - gli Spike 01, 02 e 04 e il PRD sono intatti;
+      - il percorso di *Dimostra* funziona sui binari;
+      - le sei pagine Wiki richieste sono `generated` e la Wiki è valida.
+
+      Solo dopo questi controlli, e dopo aver verificato che ogni task sia `DONE`, la spec può andare in revisione.
+
+      ## Read
+      - Questo piano: § *Baseline* e § *Mappa delle evidenze di accettazione*.
+      - `Spikes/03-xmp-roundtrip/PROCEDURE.md` e `RESULT.md`.
+
+      ## Change
+      - Nessun file. Se un controllo fallisce, questo task resta `TODO` e il difetto si corregge nel task che possiede il file, rieseguendone la verifica.
+      - **Non-obiettivi:**
+        - nessuna rigenerazione della misura versionata;
+        - nessuna invocazione di `xcodebuild` o `swiftlint`, non utilizzabili per baseline.
+
+      ## Steps
+      1. Esegui, nell'ordine e da `/Users/gia/iMAGE_Surfer`, tutti i comandi di § *Verify*.
+      2. Se tutti danno l'atteso, marca **questo** task `DONE` con `archetipo task done US-003 TASK-15`, eseguito da `/Users/gia/iMAGE_Surfer`.
+      3. Ricarica la spec con `archetipo spec show US-003`.
+      4. Verifica che **nessun** task abbia `status: TODO`.
+      5. Solo a quel punto chiedi la revisione con `archetipo spec review US-003`.
+
+      ## Verify
+      - **Build.** Esegui `swift build --package-path Spikes/03-xmp-roundtrip`. Attesa: `Build complete!`, senza errori né avvisi del compilatore.
+      - **Suite completa.** Esegui, con un timeout di almeno 900 s, `swift test --package-path Spikes/03-xmp-roundtrip`. Attesa: tutte le suite verdi, cioè:
+        - `FixtureTests`, `MeasurementTests`;
+        - `XMPPacketTests`, `JudgmentTests`, `UnknownFieldsTests`;
+        - `SidecarNamingTests`, `WriteProtocolTests`;
+        - `XmpwriterIntegrationTests`, `XmpbenchIntegrationTests`;
+        - `Adr013RuleTests`, `TerminalLineTests`;
+        - `ResultTraceabilityTests`, `RedactionTests`.
+      - **Stile.** Esegui `swift format lint --strict --recursive Spikes/03-xmp-roundtrip/Package.swift Spikes/03-xmp-roundtrip/Sources Spikes/03-xmp-roundtrip/Tests`. Attesa: stato 0.
+      - **Fixture (AC-1).** Esegui `Spikes/03-xmp-roundtrip/.build/debug/xmpbench verify-fixtures; echo "stato $?"`. Attesa: `FIXTURE ok 10 file`, `stato 0`.
+      - **Dimostrazione sui binari (AC-2…AC-9, AC-11).** Esegui:
+
+        ```sh
+        D=$(mktemp -d); R=$(mktemp -d); B=Spikes/03-xmp-roundtrip/.build/debug/xmpbench
+        XMPBENCH_DATA_DIR=$D XMPBENCH_RUNS_DIR=$R $B roundtrip --repetitions 1 --unknown-trials 2
+        XMPBENCH_DATA_DIR=$D XMPBENCH_RUNS_DIR=$R $B interference --mode coordinata --point P2-fra-controllo-e-sostituzione --content conserva --repetitions 1
+        XMPBENCH_DATA_DIR=$D XMPBENCH_RUNS_DIR=$R $B interference --mode non-coordinata --content conserva --repetitions 1
+        ```
+
+        Attesa:
+        - 7 righe `PROVA … esito=ok`, 12 righe `CAMPO` e una riga `MALFORMATO … riscritto=no invariato=si`;
+        - due righe `INTERFERENZA coordinata … perdita-silenziosa=no`;
+        - otto righe `INTERFERENZA non-coordinata`, una per punto e strategia, i cui esiti coincidono con le righe `conserva` di `RESULT.md` § *Scrittore non coordinato*.
+      - **Esito (AC-13).** Esegui `grep -E '^ADR-013: \*\*' Spikes/03-xmp-roundtrip/RESULT.md`. Attesa: una sola riga, uguale all'esito di `measurements/*.json` (già verificato da `ResultTraceabilityTests`).
+      - **Dati esclusi (AC-1).** Esegui `git check-ignore -q Spikes/03-xmp-roundtrip/.data && git check-ignore -q Spikes/03-xmp-roundtrip/runs && echo "dati esclusi"`. Attesa: `dati esclusi`.
+      - **File versionabili (AC-1).** Esegui `git ls-files --cached --others --exclude-standard Spikes/03-xmp-roundtrip | grep -cE "^Spikes/03-xmp-roundtrip/(fixtures/|measurements/|RESULT.md|PROCEDURE.md|README.md|SINTESI.md|Package.swift)"`. Attesa: almeno 17: 11 file di fixture, 1 misura, 4 documenti e `Package.swift`. `git ls-files --others --exclude-standard Spikes/03-xmp-roundtrip | grep -cE "/(\.data|runs)/"` deve dare `0`.
+      - **Altri banchi intatti.** Esegui `git diff --name-only 703b2bb -- Spikes/01-scale-memory Spikes/02-fsevents-identity Spikes/04-crash-recovery; git status --porcelain -- Spikes/01-scale-memory Spikes/02-fsevents-identity Spikes/04-crash-recovery`. Attesa: nessun output.
+      - **PRD intatto.** Esegui `git diff --name-only 703b2bb -- docs/PRD.md; git status --porcelain -- docs/PRD.md`. Attesa: nessun output.
+      - **Ambito della Wiki.** Esegui `git diff --name-only 703b2bb -- docs; git ls-files --others --exclude-standard -- docs`. Attesa: solo questi file:
+        - `docs/wiki/references/prd.md`;
+        - `docs/wiki/overview.md`;
+        - `docs/wiki/engineering/code-map.md`;
+        - `docs/wiki/operations/development.md`;
+        - `docs/wiki/architecture/context-map.md`;
+        - `docs/wiki/decisions/xmp-sidecar-write-protocol.md`;
+        - `docs/wiki/index.md`;
+        - e, se la CLI lo ha scritto, `docs/wiki/log.md`.
+      - **Riferimento al PRD aggiornato.** Esegui il `diff` di TASK-01 fra il corpo di `docs/wiki/references/prd.md` e `grep -v 'archetipo:prd' docs/PRD.md`. Attesa: `corpo identico`.
+      - **Wiki valida.** Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`. Attesa: `data.ok: true`, 10 pagine, nessun rilievo di severità `error`.
+      - **Pagine richieste `generated`.** Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated references/prd,overview,engineering/code-map,operations/development,architecture/context-map,decisions/xmp-sidecar-write-protocol`. Attesa: stato 0, e nessuna delle sei pagine `stale` o `attention`.
+      - **Nessun task rimasto aperto.** Dopo aver marcato questo task `DONE`, esegui `archetipo spec show US-003`. Attesa: nessun task con `status: TODO`; tutti i task da TASK-01 a TASK-15 sono `DONE`.
+
+      ## Done
+      - [ ] AC-1 — `verify-fixtures` esce con 0; `.data` e `runs` sono esclusi; fixture, misura e documenti sono versionabili.
+      - [ ] AC-2 — `XmpwriterIntegrationTests` è verde: l'attesa del coordinamento e la scrittura non coordinata durante la trattenuta sono osservate sui tempi.
+      - [ ] AC-3, AC-4 — `WriteProtocolTests`, `XmpbenchIntegrationTests` e `ResultTraceabilityTests` (§ *Nome del sidecar*) sono verdi.
+      - [ ] AC-5, AC-6, AC-7 — `JudgmentTests`, `XmpbenchIntegrationTests` (due processi) e `ResultTraceabilityTests` (§ *Scarto ed etichetta*) sono verdi.
+      - [ ] AC-8 — `UnknownFieldsTests` e `ResultTraceabilityTests` (§ *Campi sconosciuti*) sono verdi.
+      - [ ] AC-9 — `WriteProtocolTests` e `XmpbenchIntegrationTests` sono verdi, e la riga `MALFORMATO … riscritto=no invariato=si` è visibile.
+      - [ ] AC-10, AC-11 — `WriteProtocolTests` (controllo negativo), `XmpbenchIntegrationTests` e `ResultTraceabilityTests` (§ *Scrittore coordinato*, § *Scrittore non coordinato*) sono verdi.
+      - [ ] AC-12 — `ResultTraceabilityTests` (§ *Interoperabilità non misurata*) è verde.
+      - [ ] AC-13 — `Adr013RuleTests` e `ResultTraceabilityTests` (esito) sono verdi, e `RESULT.md` ha una sola riga di esito.
+      - [ ] Nessuna diagnostica del compilatore, `swift format lint --strict` a 0, `xcodebuild` e `swiftlint` non invocati.
+      - [ ] Ambito: gli Spike 01, 02 e 04 e `docs/PRD.md` sono intatti; sotto `docs/` sono cambiate solo le pagine del contratto Wiki e il catalogo.
+      - [ ] Wiki: `validate --profile bootstrap` dà `ok: true`, e le sei pagine richieste sono `generated`.
+      - [ ] Ordine rispettato: controlli eseguiti, questo task marcato `DONE`, `archetipo spec show US-003` ricaricato, nessun task `TODO`, e solo allora `archetipo spec review US-003`.
+
+      ## Blockers
+      None.
+    ref: TASK-15

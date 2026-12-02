@@ -1,0 +1,54 @@
+{
+  "files" : [
+    {
+      "path" : "estraneo.jpg",
+      "sha256" : "03452d4c634449ba3d6f9f03e6a2e736151ca69bcb3b617583c1d35f3920c9d0",
+      "size" : 825
+    },
+    {
+      "path" : "estraneo.jpg.xmp",
+      "sha256" : "cdb4e093dd2ee057e20dd5b0c47d5a0d6169f9aa4da100bebaa171f859d5dd80",
+      "size" : 353
+    },
+    {
+      "path" : "foto.heic",
+      "sha256" : "16e6b051bce371c31af3e007a98359dcd08b38b25b62f1d9694a8b9fd805250b",
+      "size" : 504
+    },
+    {
+      "path" : "foto.jpg",
+      "sha256" : "ede0822978f72291456683c4a1c6e6af8f4cb475f644f2bd426705cb02e6f6a5",
+      "size" : 837
+    },
+    {
+      "path" : "ignoti.jpg",
+      "sha256" : "5908adbd1a1b869a9e73286ae874c96efb50fafa792c2f75181b446621579e2a",
+      "size" : 831
+    },
+    {
+      "path" : "ignoti.jpg.xmp",
+      "sha256" : "2f211e353e123a4ee2dba4e261e4f66cc2bba4c4d91c6eb1a806f60996257246",
+      "size" : 2181
+    },
+    {
+      "path" : "rosso.jpg",
+      "sha256" : "8a83af3b9dc5a0172d6258dcfc2698a71e7e3ab2afd79a81668584600948b0e4",
+      "size" : 834
+    },
+    {
+      "path" : "rosso.jpg.xmp",
+      "sha256" : "af3d77b4377848ed0f38d918c235ca0725e4c5fbe66d73542aa1a38b6cf62c95",
+      "size" : 320
+    },
+    {
+      "path" : "rotto.jpg",
+      "sha256" : "b79c0e070b1ec306378995e5b7145122dbc0a6fc5c44cc95560ac9589935c9ae",
+      "size" : 825
+    },
+    {
+      "path" : "rotto.jpg.xmp",
+      "sha256" : "706d31fad7262cff58523586841fdc429dc7745f5246bbfe1f68b05c1db5734f",
+      "size" : 190
+    }
+  ]
+}
