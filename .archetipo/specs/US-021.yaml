@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-021
+title: Riapertura di una cartella già vista popolata subito dalla cache derivata, con le modifiche fatte ad app chiusa riconciliate in sottofondo
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 5
+status: TODO
+blocked_by:
+  - US-014
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio che una cartella già aperta in passato mi compaia subito con tutte le anteprime, e che le modifiche fatte mentre l'app era chiusa si sistemino da sole,
+  così che riprendere il lavoro su una cartella da 3.000 scatti non costi un nuovo caricamento, e non debba mai svuotare una cache per vedere la cartella com'è.
+
+  ## Dimostra
+
+  Partendo dalla cartella di 3.000 immagini generata con la procedura versionata, il revisore la apre, attende il caricamento completo e chiude l'app. Dal Finder rinomina un'immagine, sovrascrive un'altra con un contenuto diverso, ne aggiunge una nuova e ne elimina una. Riapre l'app e la cartella, e osserva la prima schermata di anteprime comparire subito, senza segnaposto; osserva poi l'indicatore di freschezza passare da «Aggiornamento in corso» ad «Aggiornata» e la griglia mostrare la rinomina, la nuova anteprima, la nuova cella e la cella rimossa. Esegue il test di misura documentato e osserva sul terminale il p95 del tempo alla prima schermata dalla cache sotto 200 ms e il conteggio delle decodifiche: due, per l'immagine sovrascritta e per quella nuova. Apre le impostazioni, sceglie «Svuota cache», legge che cosa viene eliminato e che cosa resta, conferma e riapre la cartella osservando il comportamento della prima apertura.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Alla riapertura di una cartella già indicizzata la prima schermata di anteprime è popolata dalla cache su disco, senza decodifiche, entro 200 ms al p95, misurato da un test automatico sulla cartella di 3.000 immagini.
+  - [ ] AC-2 - Ogni dato in cache è associato all'identità del file e alla sua validità, dimensione e data di modifica: un file rinominato con la stessa validità riusa la sua anteprima, un file con validità cambiata viene decodificato di nuovo, e il test conta le decodifiche.
+  - [ ] AC-3 - Alla riapertura parte in sottofondo una riconciliazione con la cartella su disco, che non ritarda la prima schermata e porta nella griglia aggiunte, rimozioni, rinomine e sostituzioni avvenute ad app chiusa.
+  - [ ] AC-4 - La cache contiene solo dati ricalcolabili dai file: eliminandola per intero, l'app riapre ogni cartella con il comportamento della prima apertura e nessun'altra perdita.
+  - [ ] AC-5 - Le impostazioni offrono «Svuota cache», che dichiara prima della conferma che vengono eliminati anteprime e indice delle cartelle e che restano preferenze, recenti e preferiti.
+  - [ ] AC-6 - Una cache illeggibile o danneggiata viene scartata e ricostruita senza interrompere l'apertura della cartella, e il registro diagnostico documentato lo riporta.
+  - [ ] AC-7 - L'occupazione su disco della cache ha un tetto dichiarato nel piano; oltre il tetto si eliminano per prime le anteprime delle cartelle aperte meno di recente, e le impostazioni mostrano l'occupazione corrente.
+
+  ## Fuori ambito
+
+  La ripresa dagli eventi del filesystem dopo la chiusura e le condizioni di cronologia perduta (US-022); lo stato durevole dei giudizi, che nasce nella Tappa 2 e non si svuota mai dall'interfaccia; la conservazione in cache dei metadati oltre a quelli già letti per l'ordinamento. Una seconda misura di anteprima per i livelli di cella più grandi resta fuori, come in US-007.
+
+  ## Contesto Wiki
+
+  - `decisions/file-identity-primitives` - identità da identificatore di file e di documento qualificati dal volume, validità da `mtime + size`
+  - `decisions/work-admission-budget` - decodifica ridimensionata a 480 pixel come unico percorso delle anteprime
+  - `references/prd` - FR-086, FR-087, FR-091, FR-092, FR-015, NFR-P2, ADR-003, ADR-011
+history:
+  - status: TODO
+    at: "2026-12-03T11:41:58Z"

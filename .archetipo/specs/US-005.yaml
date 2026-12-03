@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-005
+title: Scheletro del progetto - app Xcode sottile su pacchetti SPM, Swift 6, lint e integrazione continua
+epic:
+  code: EP-002
+  title: Tappa 1 - Il triage a tastiera in piedi da solo
+priority: HIGH
+points: 3
+status: TODO
+scope: MVP
+body: |-
+  Come sviluppatore di iMAGE Surfer,
+  voglio un target applicativo Xcode sottile sopra pacchetti SPM locali, compilato in Swift 6 con concorrenza stretta e verificato a ogni push da una pipeline di integrazione continua,
+  così che ogni specifica della Tappa 1 si innesti nella struttura già decisa dal PRD e trovi lint, build e test già verdi, invece di scoprire la toolchain a metà dell'epica.
+
+  ## Dimostra
+
+  Partendo da un clone pulito del repository su un Mac con macOS 15 o successivo e Xcode 16 o successivo, il revisore esegue il comando di build e test documentato nella pagina Wiki `operations/development` e osserva sul terminale la build riuscita e i test di ogni pacchetto eseguiti con zero fallimenti. Avvia l'app e osserva una finestra intitolata «iMAGE Surfer» con lo stato vuoto «Nessuna cartella aperta», senza alcun dialogo di permesso. Esegue poi `Scripts/lint.sh` e osserva l'uscita con codice 0; aggiunge una violazione di stile deliberata in un file di un pacchetto, rilancia lo script e osserva l'uscita con codice diverso da 0 e il file segnalato. Apre infine su GitHub l'esecuzione della pipeline sul commit che chiude la spec e osserva verdi i passi di lint, build dei pacchetti, test e build dell'app.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Il repository contiene `iMAGESurfer.xcodeproj` con il target applicativo sotto `App/` e, sotto `Packages/`, i pacchetti SPM locali che la Tappa 1 usa - `Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache`, `DesignSystem` - ciascuno con almeno un target di test che passa.
+  - [ ] AC-2 - Target applicativo e pacchetti compilano in modalità di linguaggio Swift 6 con il controllo della concorrenza completo, e la build pulita non produce diagnostiche di concorrenza.
+  - [ ] AC-3 - Un solo comando da riga di comando, documentato nella pagina Wiki `operations/development`, compila pacchetti e app ed esegue tutti i test, uscendo con codice 0 su un clone pulito.
+  - [ ] AC-4 - `Scripts/lint.sh` esegue `swift-format` in modalità lint e SwiftLint: esce con codice 0 sull'albero pulito e con codice diverso da 0, nominando il file, quando una violazione è presente.
+  - [ ] AC-5 - `.github/workflows/ci.yml` esegue a ogni push, su runner macOS, nell'ordine: lint, build dei pacchetti, test, build del target applicativo; l'esecuzione sul commit che chiude la spec è verde.
+  - [ ] AC-6 - All'avvio l'app mostra una finestra intitolata «iMAGE Surfer» con lo stato vuoto «Nessuna cartella aperta» e non presenta alcuna richiesta di permesso.
+  - [ ] AC-7 - Nessun pacchetto dipende dal target applicativo, e nessuna dipendenza esterna è dichiarata oltre a quelle ammesse da NFR-S8.
+
+  ## Fuori ambito
+
+  I pacchetti delle tappe successive (`Sidecar`, `Duplicates`, `Quality`, `FileOps`, `DurableState`) non si creano ora: nascono con la prima spec che li usa. Nessuna funzione di prodotto oltre alla finestra vuota. Firma, notarizzazione, `Scripts/build-dmg.sh` e distribuzione `.dmg` restano fuori dalla Tappa 1. I test di lunga durata, di iniezione di arresti e sul corpus di file malformati entrano nella pipeline con le spec che li introducono. Il codice sotto `Spikes/` non viene spostato né riusato come codice di prodotto.
+
+  ## Contesto Wiki
+
+  - `overview` - stack prescritto e non ancora presente; il repository non contiene codice applicativo
+  - `operations/development` - oggi solo toolchain SwiftPM dei banchi dei cancelli, nessuna toolchain di prodotto né integrazione continua
+  - `engineering/code-map` - mappa dei domini vuota, tutto il codice sta sotto `Spikes/`
+  - `references/prd` - Project Structure, Development Environment, CI/CD & Deployment, NFR-S8
+history:
+  - status: TODO
+    at: "2026-12-03T08:30:15Z"

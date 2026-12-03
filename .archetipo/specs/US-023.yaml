@@ -1,0 +1,40 @@
+schema: archetipo/spec/v2
+code: US-023
+title: Spike - rimisurare l'enumerazione su ExFAT con un campione di riscaldamento e decidere fra aggiornamento manuale e riconciliazione periodica
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 2
+status: TODO
+blocked_by:
+  - US-006
+scope: MVP
+body: |-
+  Come Leonardo, architetto di iMAGE Surfer,
+  voglio rimisurare il costo di enumerazione di una cartella su un volume esterno ExFAT escludendo il primo campione freddo, con l'enumerazione del pacchetto `Catalog` di prodotto,
+  così che il meccanismo di aggiornamento di quella classe poggi su una misura che lo regge, e non su un solo campione anomalo del cancello n°2.
+
+  ## Dimostra
+
+  Partendo da un volume esterno ExFAT che il revisore ha preparato e collegato, con le cartelle generate dalla procedura versionata, il revisore esegue la procedura documentata e osserva sul terminale il campione di riscaldamento, dichiarato e scartato, e i campioni misurati di enumerazione per una cartella di 1.000 e una di 3.000 file. Apre il resoconto e osserva per ogni cartella p50, p95 e dispersione su almeno 10 campioni, l'esito della regola dei 600 ms con il meccanismo che ne discende, la CPU media di una riconciliazione ogni 30 secondi sulla cartella di 3.000 file per 10 minuti, e la riga di esito su FR-017.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Il resoconto dichiara hardware, volume, file system, collegamento e versione di macOS, e ogni cifra è attribuita a quella configurazione.
+  - [ ] AC-2 - Un campione di riscaldamento precede le misure, è riportato e non entra nelle statistiche; seguono almeno 10 campioni per una cartella di 1.000 file e per una di 3.000 file, con un rimontaggio del volume fra una serie e l'altra.
+  - [ ] AC-3 - L'enumerazione misurata è quella del pacchetto `Catalog` di prodotto, attraverso il livello unico di accesso, e il resoconto riporta per confronto la misura dello strumento del cancello n°2 sulla stessa cartella.
+  - [ ] AC-4 - Il resoconto applica la regola del cancello n°2, soglia di 600 ms sul p95 per 1.000 file, senza modificarla, e dichiara il meccanismo che ne discende: aggiornamento manuale oppure notifiche con riconciliazione periodica ogni 30 secondi.
+  - [ ] AC-5 - Se il meccanismo che discende è la riconciliazione periodica, il resoconto riporta l'uso di CPU di una riconciliazione ogni 30 secondi sulla cartella di 3.000 file per 10 minuti, e lo confronta con NFR-P11.
+  - [ ] AC-6 - FR-017, ADR-012 e la voce corrispondente in § *Assunti da Validare* del PRD, la pagina Wiki `decisions/volume-class-observation` e il resoconto del cancello n°2 riportano l'esito, senza contraddirsi.
+
+  ## Fuori ambito
+
+  La costruzione del meccanismo nell'app (US-024). Altre classi di volume e altri file system, come FAT32 e HFS+. La procedura non crea, non formatta e non cancella partizioni o volumi: il volume ExFAT lo prepara l'utente, che conferma ogni operazione distruttiva fuori dalla procedura. I file del dataset non sono versionati, la procedura che li genera sì.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - su ExFAT il p95 di 7765,5 ms è il primo campione, freddo; gli altri quattro stanno fra 293,1 e 438,7 ms; la regola non è stata cambiata
+  - `references/prd` - FR-017, ADR-012, NFR-P11, § Assunti da Validare
+history:
+  - status: TODO
+    at: "2026-12-03T11:41:58Z"

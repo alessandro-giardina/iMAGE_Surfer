@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-009
+title: File malformati segnalati nella loro cella senza fermare il caricamento della cartella
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-007
+scope: MVP
+body: |-
+  Come Adalgisa, la selezionatrice sotto scadenza,
+  voglio che un file troncato, corrotto o di formato inatteso venga segnalato nella sua cella mentre tutte le altre immagini continuano a caricarsi,
+  così che il materiale che ricevo da persone e apparecchi che non controllo non blocchi mai una consegna né metta a rischio il resto della cartella.
+
+  ## Dimostra
+
+  Partendo dal corpus versionato `Tests/Malformed/` - un JPEG troncato a metà, un HEIC con intestazione corrotta, un PNG con dimensioni dichiarate incoerenti con i dati, un TIFF con una catena di directory ciclica, un `.jpg` di zero byte e un `.jpg` con contenuto di testo - copiato in una cartella di prova insieme a 20 immagini valide, il revisore apre la cartella e osserva 20 anteprime regolari e 6 celle con l'indicatore «Non leggibile» sotto il nome del file. Osserva sotto la griglia l'indicazione «26 immagini · 6 non leggibili». Scorre e regola la dimensione delle celle mentre il caricamento è in corso e osserva l'interfaccia sempre reattiva. Confronta infine l'impronta di ogni file del corpus prima e dopo l'apertura, con il comando documentato, e osserva che nessuna è cambiata.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Un file che la griglia elenca ma di cui non si può produrre un'anteprima mostra nella sua cella l'indicatore «Non leggibile» con il nome del file, al posto dell'anteprima.
+  - [ ] AC-2 - Le immagini valide della stessa cartella mostrano tutte la loro anteprima, qualunque sia la posizione dei file malformati nell'ordine di caricamento.
+  - [ ] AC-3 - Una decodifica che non termina entro la scadenza fissata dal piano è interrotta e la sua cella mostra «Non leggibile»; sul TIFF ciclico del corpus l'interfaccia non si blocca.
+  - [ ] AC-4 - L'indicazione sotto la griglia riporta il numero dei file non leggibili accanto a quello delle immagini, e il numero si aggiorna man mano che i file vengono riconosciuti come tali.
+  - [ ] AC-5 - Nessun file del corpus provoca la chiusura dell'app.
+  - [ ] AC-6 - Nessun file del corpus viene modificato dall'apertura della cartella: l'impronta di ciascuno è identica prima e dopo.
+  - [ ] AC-7 - Un test automatico apre una cartella con l'intero corpus e le immagini valide, verifica per ogni file l'esito atteso - anteprima oppure «Non leggibile» - e gira nella pipeline a ogni push.
+
+  ## Fuori ambito
+
+  La spiegazione della causa per singolo file (troncato, corrotto, formato non supportato) e la lettura dei metadati dei file malformati, che arrivano con il pannello metadati (US-013). L'isolamento della decodifica in un processo separato resta un'evoluzione post-MVP (ADR-016): il rischio è dichiarato e accettato, e questa spec ne copre solo il contenimento al singolo file.
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - limite per singolo elemento che interrompe l'elemento e non il processo
+  - `references/prd` - FR-024, NFR-A4, NFR-A5, NFR-S6, ADR-016
+history:
+  - status: TODO
+    at: "2026-12-03T08:44:05Z"

@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-024
+title: Meccanismo di aggiornamento per classe di volume, con supporto limitato dichiarato sulla cartella aperta
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 5
+status: TODO
+blocked_by:
+  - US-015
+  - US-023
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio che l'app aggiorni la vista nel modo che ogni tipo di disco consente, e che mi dica con una frase quando su quel disco non può accorgersi di tutto da sola,
+  così che su una scheda ExFAT, su Google Drive o su una cartella condivisa in rete sappia quanto fidarmi di quello che vedo.
+
+  ## Dimostra
+
+  Partendo da quattro cartelle di prova - sul disco interno, su un volume esterno ExFAT, nella cartella di Google Drive per desktop e su un volume di rete SMB già montato - il revisore apre quella sul disco interno e osserva nessuna dichiarazione di supporto limitato. Apre quella su ExFAT e osserva sotto la griglia la dichiarazione di supporto limitato con il suo motivo e il meccanismo scelto da US-023; aggiunge un file e osserva la vista aggiornarsi secondo quel meccanismo, a mano con ⌘R o entro il periodo. Apre quella su SMB e osserva la dichiarazione con il suo motivo; da un altro computer aggiunge un file e osserva la nuova cella entro 30 secondi più la durata della riconciliazione. Apre quella su Google Drive e osserva la dichiarazione con il suo motivo; chiude il servizio di sincronizzazione e osserva l'indicatore passare a «Volume non disponibile» o a «Potenzialmente obsoleta», con le celle ancora visibili. Espelle il volume ExFAT e osserva «Volume non disponibile».
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - L'app riconosce la classe del volume della cartella aperta fra APFS locale, volume esterno APFS, volume esterno ExFAT, cartella sincronizzata Google Drive per desktop e volume di rete SMB, e un test la verifica sulle cinque classi.
+  - [ ] AC-2 - Ogni classe usa il meccanismo stabilito: notifiche su APFS locale, volume esterno APFS e cartella sincronizzata; notifiche e riconciliazione periodica ogni 30 secondi su volume di rete; su ExFAT il meccanismo scelto da US-023.
+  - [ ] AC-3 - Su ExFAT, cartella sincronizzata e volume di rete la barra sotto la griglia dichiara «Supporto limitato» con una frase per il motivo della classe: per ExFAT la cronologia delle modifiche non sopravvive al rimontaggio, per la cartella sincronizzata i file non scaricati non vengono letti per mostrarli, per il volume di rete le modifiche di altri computer non producono notifiche.
+  - [ ] AC-4 - Su APFS locale e volume esterno APFS non compare alcuna dichiarazione di supporto limitato.
+  - [ ] AC-5 - Una cartella su una classe non misurata - per esempio FAT32, HFS+ o un altro servizio di sincronizzazione - usa l'aggiornamento manuale e dichiara «Supporto non verificato su questo tipo di volume».
+  - [ ] AC-6 - Lo smontaggio di un volume ExFAT o la disconnessione di un volume di rete portano l'indicatore a «Volume non disponibile», lasciando visibili le celle note; per la cartella sincronizzata la condizione si ricava dallo stato del servizio, non dagli eventi, e al più tardi alla riconciliazione successiva l'indicatore lascia «Aggiornata».
+  - [ ] AC-7 - Su volume di rete la riconciliazione periodica non si sovrappone a quella avviata dagli eventi né a ⌘R, e un test lo conta.
+
+  ## Fuori ambito
+
+  La lettura senza materializzazione dei file non scaricati e la loro presentazione come tali (US-025); il comportamento sotto raffica sulle classi diverse da APFS, che resta non misurato; la matrice di conservazione dei giudizi per classe di volume (FR-054), che arriva con i giudizi. La preparazione dei volumi e delle condivisioni di prova è a carico dell'utente: la suite non crea partizioni, condivisioni di rete né contenuti su Drive.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - meccanismo e motivo del supporto limitato per classe; su Drive la chiusura del servizio non produce eventi
+  - `references/prd` - FR-011, FR-016, FR-017, NFR-I6, ADR-012
+history:
+  - status: TODO
+    at: "2026-12-03T11:41:58Z"

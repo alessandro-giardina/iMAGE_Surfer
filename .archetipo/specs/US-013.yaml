@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-013
+title: Pannello metadati dell'immagine selezionata, commutabile con ⌘I e con i campi assenti dichiarati
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-010
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio leggere accanto alla griglia i dati del file e dello scatto dell'immagine selezionata, e vederli cambiare mentre mi sposto con le frecce,
+  così che ISO, obiettivo e ora di scatto non richiedano più una finestra «Ottieni informazioni» per ogni immagine.
+
+  ## Dimostra
+
+  Partendo dalla fixture versionata `Tests/Fixtures/metadata/`, che contiene un JPEG da fotocamera con EXIF, IPTC e GPS completi, un HEIC da smartphone e un PNG senza EXIF, il revisore apre la cartella, seleziona il JPEG e preme ⌘I: osserva comparire a destra il pannello con nome e percorso, dimensione del file, dimensioni in pixel, formato, date di creazione e modifica, spazio colore, e i campi EXIF - fotocamera, obiettivo, ISO, tempo, diaframma, focale, data e ora di scatto, orientamento - e IPTC valorizzati. Osserva la sezione «Posizione» chiusa, con il pulsante «Mostra posizione»; lo preme e osserva latitudine e longitudine. Preme → fino al PNG e osserva i campi EXIF elencati con il valore «Assente». Seleziona una cella «Non leggibile» e osserva i dati del file e la riga «Metadati dell'immagine non leggibili». Preme di nuovo ⌘I e osserva il pannello chiudersi; chiude e riapre l'app e osserva il pannello nello stato lasciato.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Il comando ⌘I mostra e nasconde il pannello metadati, ed è presente anche nel menu Vista; lo stato mostrato o nascosto persiste alla chiusura e riapertura dell'app.
+  - [ ] AC-2 - Il pannello presenta per l'immagine selezionata nome e percorso, dimensione del file, dimensioni in pixel, formato, data di creazione, data di modifica e spazio colore.
+  - [ ] AC-3 - Il pannello presenta i campi EXIF fotocamera, obiettivo, ISO, tempo, diaframma, focale, data e ora di scatto e orientamento, e i campi IPTC presenti nel file.
+  - [ ] AC-4 - Ogni campo EXIF previsto e assente nel file è elencato con il valore «Assente», non omesso.
+  - [ ] AC-5 - Le coordinate GPS non sono visibili finché l'utente non preme «Mostra posizione»; il pulsante non compare quando il file non ha dati GPS, e la sezione dichiara «Nessuna posizione».
+  - [ ] AC-6 - Il pannello si aggiorna entro 150 ms al p95 dal cambio di selezione, misurato da un test automatico mentre le anteprime si caricano.
+  - [ ] AC-7 - Per un file non leggibile il pannello mostra i dati del file e la riga «Metadati dell'immagine non leggibili», senza errori nel resto dell'app.
+
+  ## Fuori ambito
+
+  La selezione multipla, i valori comuni e divergenti e la copia dei campi (US-018). La lettura dei metadati senza materializzare i file di una cartella sincronizzata (US-025). Nessuna modifica dei metadati: il pannello è di sola lettura. La vista mappa delle coordinate è una funzione di crescita.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - la lettura dei metadati dell'immagine (O5) materializza un file non scaricato su Google Drive
+  - `references/prd` - FR-029, FR-030, NFR-P4, NFR-S7, NFR-I2
+history:
+  - status: TODO
+    at: "2026-12-03T11:36:23Z"

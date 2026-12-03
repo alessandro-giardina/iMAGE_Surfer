@@ -1,0 +1,43 @@
+schema: archetipo/spec/v2
+code: US-007
+title: Griglia di anteprime regolabile, con la prima schermata entro un secondo su 3.000 immagini
+epic:
+  code: EP-002
+  title: Tappa 1 - Il triage a tastiera in piedi da solo
+priority: HIGH
+points: 5
+status: TODO
+blocked_by:
+  - US-006
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio vedere subito le anteprime delle immagini della cartella e poterle ingrandire fino a giudicarne la nitidezza dalla griglia,
+  così che non debba più aprire ogni scatto in un'altra applicazione per capire se è a fuoco.
+
+  ## Dimostra
+
+  Partendo da una cartella di 3.000 immagini generata con la procedura versionata (riuso del generatore di `Spikes/01-scale-memory/` o equivalente sotto `Tests/`) e mai aperta prima dall'app, il revisore la apre e osserva comparire le anteprime della prima schermata mentre le celle fuori vista sono ancora segnaposto; esegue poi il test di misura documentato e osserva sul terminale il p95 del tempo alla prima schermata sotto 1.000 ms. Con la fixture `Tests/Fixtures/orientation-color/`, che contiene immagini con gli otto valori di orientamento EXIF e una con profilo Display P3, osserva ogni anteprima diritta e i colori dell'immagine P3 coerenti con quelli mostrati da Anteprima di macOS. Preme cinque volte ⌘+ e osserva la cella crescere di livello in livello fino al più grande, in cui una singola anteprima occupa gran parte della larghezza della finestra; preme ⌘- e osserva la cella tornare al livello precedente. Chiude e riapre l'app e osserva la griglia al livello di cella scelto per ultimo.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Ogni cella della griglia mostra l'anteprima dell'immagine, prodotta dalla decodifica ridimensionata a dimensione dichiarata, mai dalla decodifica a piena risoluzione.
+  - [ ] AC-2 - Alla prima apertura di una cartella di 3.000 immagini, la prima schermata di anteprime è visibile entro 1.000 ms al p95, misurato da un test automatico ripetibile sull'hardware dichiarato nel suo resoconto (Apple M1 Pro, 32 GB).
+  - [ ] AC-3 - Durante il caricamento della prima schermata la griglia è già scorribile, e le celle non ancora pronte mostrano un segnaposto con il nome del file.
+  - [ ] AC-4 - Le anteprime rispettano l'orientamento EXIF: sulla fixture, le immagini con gli otto valori di orientamento appaiono tutte diritte.
+  - [ ] AC-5 - Le anteprime rispettano il profilo colore incorporato: sulla fixture, l'immagine Display P3 non appare desaturata rispetto alla resa di Anteprima di macOS.
+  - [ ] AC-6 - La dimensione della cella si regola su almeno cinque livelli con ⌘+ e ⌘- e con un controllo nella barra della finestra.
+  - [ ] AC-7 - A ogni livello di cella l'anteprima è la stessa decodifica a 480 pixel di lato (ADR-002): cambiare livello non provoca una nuova decodifica, e ai livelli oltre 240 punti l'anteprima è ingrandita a schermo.
+  - [ ] AC-8 - Il livello di cella scelto persiste alla chiusura e riapertura dell'app.
+
+  ## Fuori ambito
+
+  Una decodifica più grande di 480 pixel per i livelli di cella maggiori: se all'uso le anteprime grandi risultano troppo sgranate per giudicare la nitidezza, la si affronta con una spec dedicata, che dovrà anche ricalibrarne il costo in memoria. Lo scorrimento su 50.000 file sotto budget di memoria, la banda di ritenzione e il tetto di memoria (US-008); le immagini che non si decodificano (US-009); la cache su disco delle anteprime e la riapertura dalla cache (US-021); l'anteprima grande e lo zoom 1:1. Quick Look non entra nel percorso della prima schermata (ADR-002).
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - decodifica ridimensionata di ImageIO come unico percorso che regge NFR-P1, p95 misurato 441,8 ms contro 1771,9 ms di Quick Look
+  - `references/prd` - FR-019, FR-023, NFR-P1, NFR-P5, ADR-002, ADR-008
+history:
+  - status: TODO
+    at: "2026-12-03T08:30:15Z"

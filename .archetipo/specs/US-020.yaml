@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-020
+title: Cartelle recenti e preferite nella barra laterale, ritrovate dopo una rinomina e dichiarate quando non si risolvono più
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-006
+  - US-012
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio ritrovare nella barra laterale le cartelle aperte di recente e quelle che ho fissato, anche dopo averle rinominate o spostate,
+  così che riprendere il lavoro su una cartella non richieda di cercarla ogni volta nel dialogo di apertura.
+
+  ## Dimostra
+
+  Partendo da tre cartelle di prova sul disco interno e una sul volume esterno APFS, il revisore le apre una dopo l'altra e osserva nella barra laterale la sezione «Recenti» con le quattro cartelle, la più recente in alto, e le stesse voci nel menu File → «Apri recenti». Con la seconda cartella aperta preme ⌃⌘T e osserva la cartella comparire nella sezione «Preferiti». Rinomina quella cartella dal Finder, chiude e riapre l'app, fa clic sul preferito e osserva la cartella aperta con il nuovo nome. Sposta la terza cartella nel Cestino, fa clic sulla sua voce in «Recenti» e osserva la voce marcata «Non trovata», con la cartella aperta invariata e l'azione «Rimuovi». Espelle il volume esterno e osserva la sua voce marcata «Volume non disponibile»; lo ricollega e osserva la voce tornare normale. Preme ⌃⌘S e osserva la barra laterale nascondersi.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - La barra laterale ha le sezioni «Preferiti» e «Recenti»; «Recenti» elenca le ultime 10 cartelle aperte, dalla più recente, e le stesse voci sono nel menu File → «Apri recenti».
+  - [ ] AC-2 - Il comando ⌃⌘T, presente anche nel menu File, aggiunge la cartella aperta ai preferiti; il menu contestuale di un preferito offre «Rimuovi dai preferiti».
+  - [ ] AC-3 - Un clic o Invio su una voce apre la cartella con lo stesso risultato di ⌘O; la barra laterale è raggiungibile e percorribile da tastiera, e ⌃⌘S la mostra e la nasconde.
+  - [ ] AC-4 - Recenti e preferiti persistono alla chiusura e riapertura dell'app in una forma che ritrova la cartella dopo una rinomina o uno spostamento sullo stesso volume APFS.
+  - [ ] AC-5 - Una voce che non si risolve più è marcata «Non trovata» e offre «Rimuovi»; il clic non cambia la cartella aperta, e la voce non viene mai rimossa senza un'azione dell'utente.
+  - [ ] AC-6 - Una voce il cui volume non è montato è marcata «Volume non disponibile», distinta da «Non trovata», e torna normale quando il volume è rimontato.
+  - [ ] AC-7 - Una voce che si risolve ma non è leggibile per accesso negato porta, al clic, allo stato di accesso negato di US-012.
+
+  ## Fuori ambito
+
+  Il riordino dei preferiti per trascinamento; la riapertura automatica dell'ultima cartella all'avvio; i bookmark con ambito di sicurezza, che servono solo con la sandbox. Su ExFAT il riferimento non regge rinomina e spostamento (cancello n°2): la voce diventa «Non trovata», e la dichiarazione del supporto limitato per classe di volume arriva con US-024.
+
+  ## Contesto Wiki
+
+  - `decisions/file-identity-primitives` - il bookmark ritrova un percorso ma su ExFAT non regge rinomina e spostamento
+  - `references/prd` - FR-001, FR-005, FR-095, FR-096, ADR-005, ADR-011
+history:
+  - status: TODO
+    at: "2026-12-03T11:39:46Z"

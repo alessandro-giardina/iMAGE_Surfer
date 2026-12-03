@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-011
+title: Anteprima grande a pannello e a schermo intero, con immagine precedente e successiva a frecce
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-010
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio aprire con un solo tasto l'immagine selezionata in grande, a pannello o a schermo intero, e passare alla precedente o alla successiva con le frecce,
+  così che possa giudicare uno scatto alla dimensione dello schermo senza aprirlo in un'altra applicazione e senza perdere il punto in cui mi trovo nella griglia.
+
+  ## Dimostra
+
+  Partendo dalla fixture `Tests/Fixtures/orientation-color/` aperta nell'app con la terza cella selezionata, il revisore preme Spazio e osserva l'immagine aprirsi in un pannello grande sopra la griglia, diritta e con i colori del profilo incorporato. Preme → e osserva comparire subito la quarta immagine, prima sfocata e poi nitida; preme ← due volte e osserva la seconda. Preme F e osserva l'immagine a schermo intero su fondo neutro; preme → e osserva l'immagine successiva sempre a schermo intero. Preme Esc e osserva tornare il pannello, poi di nuovo Esc e osserva la griglia con selezionata la cella dell'ultima immagine vista. Ripete partendo da una cella «Non leggibile» del corpus di US-009 e osserva nel pannello l'indicazione «Non leggibile» invece dell'immagine.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Spazio apre e chiude l'anteprima grande a pannello dell'immagine selezionata.
+  - [ ] AC-2 - F apre l'anteprima a schermo intero dalla griglia o dal pannello; Esc torna al passo precedente, dallo schermo intero al pannello e dal pannello alla griglia.
+  - [ ] AC-3 - Nell'anteprima grande ← e → mostrano l'immagine precedente e la successiva nell'ordine della griglia, e la selezione nella griglia le segue.
+  - [ ] AC-4 - Al passaggio a un'altra immagine compare subito l'anteprima della griglia ingrandita, sostituita appena pronta da una decodifica ridimensionata alla dimensione del pannello o dello schermo, mai a piena risoluzione.
+  - [ ] AC-5 - L'anteprima grande rispetta l'orientamento EXIF e il profilo colore incorporato, come la griglia.
+  - [ ] AC-6 - Un file non leggibile mostra nel pannello l'indicazione «Non leggibile» con il nome del file, e le frecce continuano a funzionare.
+  - [ ] AC-7 - Chiudendo l'anteprima grande la griglia mostra selezionata e visibile la cella dell'ultima immagine vista.
+
+  ## Fuori ambito
+
+  Lo zoom fino a 1:1 e la panoramica (US-017); il pannello metadati nell'anteprima grande; le transizioni animate, che restano soggette a *Riduci movimento* (US-028). Nessun confronto affiancato di più immagini, che è una funzione di crescita.
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - decodifica sempre a dimensione dichiarata
+  - `references/prd` - FR-021, FR-023, FR-025, NFR-P10, ADR-002
+history:
+  - status: TODO
+    at: "2026-12-03T08:44:05Z"

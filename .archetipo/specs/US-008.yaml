@@ -1,0 +1,43 @@
+schema: archetipo/spec/v2
+code: US-008
+title: Scorrimento fluido su 50.000 immagini sotto budget di memoria, con banda di ritenzione e tetto verificato
+epic:
+  code: EP-002
+  title: Tappa 1 - Il triage a tastiera in piedi da solo
+priority: HIGH
+points: 5
+status: TODO
+blocked_by:
+  - US-007
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio scorrere avanti e indietro una cartella di decine di migliaia di immagini senza scatti, senza perdere le anteprime appena viste e senza che la memoria dell'app cresca con la cartella,
+  così che il mio archivio reale, e non solo una cartella dimostrativa, si possa lavorare nell'app.
+
+  ## Dimostra
+
+  Partendo da una cartella di 50.000 immagini generata con la procedura versionata, il revisore la apre e scorre con continuità dall'inizio alla fine e ritorno, osservando celle che si riempiono senza blocchi dell'interfaccia. Si ferma, scorre di un quarto di schermata avanti e indietro più volte, e osserva che nessuna anteprima già visibile torna segnaposto. Esegue poi il test automatico di memoria documentato e osserva sul terminale l'occupazione di picco del processo (`phys_footprint`) sotto 560 MB e l'esito «superato». Abbassa infine nel test il tetto a un valore inferiore al picco misurato, lo riesegue e osserva l'esito «fallito», con il valore misurato e il tetto superato.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Su una cartella di 50.000 immagini, con scorrimento continuo a 3 schermate al secondo, l'occupazione di picco del processo non supera 560 MB, misurata da un test automatico ripetibile.
+  - [ ] AC-2 - Quando il picco supera il tetto il test fallisce e riporta il valore misurato e il tetto superato.
+  - [ ] AC-3 - Un'anteprima è caricata quando la sua cella entra entro 0,5 schermate dalla parte visibile ed è liberata solo quando se ne allontana oltre 1,0 schermate: un'oscillazione di ±0,25 schermate attorno a una posizione ferma rigenera zero anteprime, contate dal test.
+  - [ ] AC-4 - Il lavoro in coda per celle uscite oltre la soglia di uscita è annullato: dopo uno scorrimento rapido fino in fondo il numero di lavori in coda non supera quello delle celle entro la banda, contato dal test.
+  - [ ] AC-5 - Ogni lavoro è ammesso solo se la sua stima - il p95 misurato della cella tipo di lavoro × formato × classe di risoluzione, con margine 1,5 - entra nel budget comune; su un hardware diverso da quello di calibrazione la stima è moltiplicata per il fattore di scarto 1,5.
+  - [ ] AC-6 - Un'immagine il cui costo misurato supera il limite per singolo elemento della sua cella viene interrotta, e la sua cella mostra lo stato «Anteprima non disponibile»; le altre celle continuano a caricarsi.
+  - [ ] AC-7 - Sotto una notifica di pressione di memoria del sistema il budget comune si riduce, e il test che simula la notifica osserva meno lavori ammessi contemporaneamente.
+  - [ ] AC-8 - Il test di AC-1 e AC-2 gira nell'esecuzione notturna della pipeline sul ramo principale, e il superamento del tetto fa fallire quell'esecuzione riportando il valore misurato.
+
+  ## Fuori ambito
+
+  La pendenza della memoria in sessione lunga e la ricerca della sua origine (US-026); la calibrazione sul Mac da 8 GB, per cui non c'è hardware: le stime restano quelle del cancello n°1 con il fattore di scarto 1,5. Le code di visione artificiale e la riserva fissa di 17 MB per la visione non servono alla Tappa 1 e non si costruiscono ora. Nessuna cache su disco delle anteprime (US-021).
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - code per tipo sotto budget comune, stime al p95 per cella con margine 1,5, limite per elemento, banda 0,5/1,0, tetto di 560 MB
+  - `references/prd` - FR-020, FR-093, NFR-P6, NFR-P7, NFR-P9, NFR-P10, NFR-P12, ADR-009
+history:
+  - status: TODO
+    at: "2026-12-03T08:30:15Z"

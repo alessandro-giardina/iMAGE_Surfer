@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-026
+title: Spike - isolare l'origine della crescita di memoria sulla griglia vera e portare nell'esecuzione notturna il test di pendenza su 60 minuti
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-008
+  - US-021
+scope: MVP
+body: |-
+  Come Leonardo, architetto di iMAGE Surfer,
+  voglio misurare la crescita di memoria in sessione lunga sull'app vera, con la griglia, la cache su disco e la riconciliazione, e isolarne l'origine,
+  così che la pendenza ammessa da NFR-P9 sia verificata ogni notte e, se la crescita è eliminabile, si riduca invece di restare un margine di tolleranza.
+
+  ## Dimostra
+
+  Partendo dal repository con US-008 e US-021 completate, il revisore esegue la procedura versionata sotto `Spikes/06-memory-growth/`, che pilota l'app di prodotto sulla cartella di 50.000 immagini con scorrimento intermittente per 60 minuti, e osserva sul terminale le mediane al minuto e la pendenza. Apre `Spikes/06-memory-growth/RESULT.md` e osserva la pendenza misurata con il suo intervallo di confidenza, le prove di esclusione di ciascuna sorgente candidata, l'origine individuata o la dichiarazione che non è isolabile, e la riga di esito su NFR-P9. Esegue infine il test di pendenza aggiunto all'esecuzione notturna della pipeline e osserva l'esito «superato» con la soglia dichiarata.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - `RESULT.md` dichiara hardware, versione di macOS, dataset e configurazione dell'app, e ogni cifra è attribuita a quella configurazione.
+  - [ ] AC-2 - La pendenza è misurata come nel cancello n°1 - mediane al minuto di `phys_footprint` su 60 minuti, escluso il primo - su almeno 3 sessioni, con l'intervallo di confidenza al 95%.
+  - [ ] AC-3 - Ogni sorgente candidata è provata disattivandola o isolandola una alla volta, con la pendenza misurata in ciascuna prova: almeno la cache in memoria delle anteprime, la scrittura nella cache su disco - inclusi i circa 0,7 MB trattenuti per elemento misurati dal cancello n°1 - la riconciliazione e i framework di sistema.
+  - [ ] AC-4 - `RESULT.md` chiude con l'esito su NFR-P9: **confermato** con la soglia di 16 MB/h, oppure **emendato** con la nuova soglia ricavata con lo stesso metodo - estremo superiore dell'intervallo per il margine 1,5 - quando una sorgente eliminabile è stata corretta nel codice di prodotto.
+  - [ ] AC-5 - Un test di pendenza su 60 minuti, con la soglia di AC-4, gira nell'esecuzione notturna della pipeline sul ramo principale, e il superamento della pendenza o del tetto di 560 MB fa fallire quell'esecuzione riportando il valore misurato.
+  - [ ] AC-6 - La voce «Origine della crescita in sessione lunga» in § *Assunti da Validare* del PRD e la pagina Wiki `decisions/work-admission-budget` riportano l'esito, senza contraddire `RESULT.md`.
+
+  ## Fuori ambito
+
+  La calibrazione sul Mac da 8 GB, per cui non c'è hardware; le allocazioni una tantum della visione, che non si costruisce nella Tappa 1; l'ottimizzazione di sorgenti che non contribuiscono alla pendenza. I file del dataset non sono versionati, la procedura che li genera sì.
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - pendenza misurata 6,75 MB/h, IC95 da 3,19 a 10,32 MB/h, origine non isolata e non dalle anteprime trattenute; circa 0,7 MB trattenuti per elemento dalla scrittura in cache
+  - `references/prd` - NFR-P9, ADR-009, § Assunti da Validare, § Rischi Principali
+history:
+  - status: TODO
+    at: "2026-12-03T11:51:32Z"

@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-017
+title: Zoom fino a 1:1 e panoramica nell'anteprima grande, per giudicare il fuoco
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-011
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio ingrandire l'immagine nell'anteprima grande fino a vedere un pixel dell'immagine per ogni pixel dello schermo, e spostarmi nel dettaglio,
+  così che possa decidere se uno scatto è a fuoco senza aprirlo in un'altra applicazione.
+
+  ## Dimostra
+
+  Partendo dalla fixture generata con la procedura versionata sotto `Tests/`, che contiene tre immagini JPEG da 45 megapixel di una stessa raffica e un PNG piccolo, il revisore apre la cartella, seleziona la prima immagine grande e preme Spazio: osserva l'anteprima adattata al pannello. Preme Z e osserva l'immagine alla scala 1:1, centrata, con l'indicazione «100%»; preme ⌘- due volte e ⌘+ una, osservando la scala cambiare di passo in passo; preme ⌘0 e osserva di nuovo la scala 1:1, poi ⌘9 e osserva l'immagine adattata. Torna a 1:1, trascina l'immagine con il trackpad e poi la sposta con ⌥ e le frecce, osservando il dettaglio scorrere senza uscire dai bordi. Preme → e osserva l'immagine successiva della raffica alla stessa scala e nello stesso punto relativo. Esegue infine il test di memoria documentato e osserva sul terminale il picco durante lo zoom 1:1 sulle tre immagini grandi sotto il tetto di 560 MB.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Nell'anteprima grande, a pannello e a schermo intero, Z alterna fra la scala adattata alla finestra e la scala 1:1, in cui un pixel dell'immagine occupa un pixel fisico dello schermo.
+  - [ ] AC-2 - ⌘+ e ⌘- cambiano la scala per passi fra la scala adattata e 1:1; ⌘0 porta a 1:1 e ⌘9 alla scala adattata; i quattro comandi sono anche nel menu Vista.
+  - [ ] AC-3 - La scala corrente è indicata nell'anteprima come percentuale, con «100%» alla scala 1:1.
+  - [ ] AC-4 - A una scala maggiore di quella adattata, il trascinamento con mouse o trackpad e ⌥ con le frecce spostano l'immagine, che non esce mai dai bordi della vista.
+  - [ ] AC-5 - Il passaggio da Z avviene subito sull'anteprima già decodificata, ingrandita, e l'immagine diventa nitida quando la decodifica alla scala richiesta è pronta; la decodifica passa dal budget di memoria con il limite per elemento.
+  - [ ] AC-6 - Con ← e → l'immagine precedente o successiva si apre alla stessa scala e nello stesso punto relativo; chiudendo l'anteprima grande la scala torna adattata alla riapertura successiva.
+  - [ ] AC-7 - Su un'immagine il cui costo a 1:1 supera il limite per elemento, lo zoom si ferma alla scala massima ammessa, l'indicazione della scala lo dichiara con «Ingrandimento limitato» e l'app resta utilizzabile.
+  - [ ] AC-8 - Un test automatico che esegue lo zoom 1:1 sulle immagini da 45 megapixel della fixture misura un picco di `phys_footprint` sotto il tetto di 560 MB.
+
+  ## Fuori ambito
+
+  La decodifica a piena risoluzione nella griglia, che resta esclusa (ADR-002); il confronto affiancato di più immagini, l'evidenziazione del fuoco e gli istogrammi, che sono funzioni di crescita; il gesto di pizzico, che non è richiesto se non viene gratis dal sistema; le transizioni animate (US-028). Il modo di decodificare a 1:1 - intera, per regioni o per tasselli - è una scelta di pianificazione, vincolata da AC-5, AC-7 e AC-8.
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - tetto di 560 MB, limite per elemento definito dal costo misurato, decodifica sempre a dimensione dichiarata
+  - `references/prd` - FR-021, FR-022, FR-098, ADR-002, ADR-009, NFR-P9
+history:
+  - status: TODO
+    at: "2026-12-03T11:39:46Z"

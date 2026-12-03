@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-025
+title: File non scaricati di una cartella sincronizzata mostrati come tali e mai scaricati dalla sola visualizzazione
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-013
+  - US-019
+  - US-024
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio scorrere una cartella di Google Drive in cui molte foto sono solo online senza che l'app le scarichi tutte per mostrarmele,
+  così che guardare una cartella non mi consumi banda e spazio su disco a mia insaputa, e decida io quali file scaricare.
+
+  ## Dimostra
+
+  Partendo da una cartella di Google Drive per desktop che il revisore ha preparato, con dieci immagini scaricate e dieci rese «solo online», il revisore la apre e osserva le dieci anteprime dei file scaricati e dieci celle «Non scaricato» con il nome del file. Scorre la griglia, ordina per data di scatto, seleziona una cella «Non scaricato» con il pannello metadati visibile e osserva i dati del file e la riga «Metadati non disponibili: file non scaricato»; preme Spazio e osserva nell'anteprima grande «File non scaricato» e il pulsante «Scarica». Esegue il test documentato e osserva sul terminale i dieci file ancora non materializzati dopo l'apertura, lo scorrimento, l'ordinamento e il pannello metadati. Preme infine «Scarica» e osserva la cella diventare un'anteprima normale.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Un file non materializzato di una cartella sincronizzata è riconosciuto senza leggerne il contenuto, e la sua cella mostra «Non scaricato» con il nome del file al posto dell'anteprima.
+  - [ ] AC-2 - Enumerazione, anteprime, pannello metadati, ordinamento e anteprima grande non provocano lo scaricamento: un test verifica che i file non materializzati restano tali dopo l'apertura, lo scorrimento completo, l'ordinamento per data di scatto e la selezione di ciascuno con il pannello metadati visibile.
+  - [ ] AC-3 - Ogni lettura del contenuto di un file per sola visualizzazione avviene con la materializzazione disattivata, e un fallimento per quel motivo è trattato come «file non materializzato», mai come «Non leggibile».
+  - [ ] AC-4 - Per un file non materializzato il pannello metadati mostra i dati del file e la riga «Metadati non disponibili: file non scaricato»; nell'ordinamento per data di scatto il file sta in coda con le immagini senza data.
+  - [ ] AC-5 - Nell'anteprima grande di un file non materializzato il pulsante «Scarica» chiede lo scaricamento solo di quel file; a scaricamento completato la riconciliazione mostra la sua anteprima.
+  - [ ] AC-6 - Un file che passa da scaricato a «solo online» mentre la cartella è aperta torna alla cella «Non scaricato» alla riconciliazione successiva.
+
+  ## Fuori ambito
+
+  Lo scaricamento di una selezione multipla o dell'intera cartella; le miniature fornite dal servizio di sincronizzazione senza scaricare il file, da valutare come crescita. Sui volumi di rete SMB ogni lettura attraversa la rete per natura del volume, e non esiste un segnale per singolo file: non rientrano in questa spec. La preparazione della cartella di prova su Drive è a carico dell'utente, e la suite non crea né modifica contenuti su Drive.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - su Drive la lettura dei metadati dell'immagine scarica il file; con la materializzazione disattivata fallisce senza scaricare; il file si riconosce da `SF_DATALESS`, `st_blocks == 0` e dallo stato di scaricamento
+  - `references/prd` - FR-016, NFR-S1, ADR-012
+history:
+  - status: TODO
+    at: "2026-12-03T11:51:32Z"

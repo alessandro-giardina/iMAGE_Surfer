@@ -1,0 +1,44 @@
+schema: archetipo/spec/v2
+code: US-019
+title: Ordinamento per nome, data di scatto, data di modifica e dimensione, crescente o decrescente, che persiste fra le sessioni
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-010
+  - US-014
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio ordinare le immagini per nome, per data di scatto, per data di modifica o per dimensione, e ritrovare l'ordine scelto quando riapro l'app,
+  così che le raffiche di due fotocamere mescolate nella stessa cartella mi compaiano nell'ordine in cui le ho scattate.
+
+  ## Dimostra
+
+  Partendo dalla fixture `Tests/Fixtures/sorting/`, che contiene immagini di due fotocamere con nomi che non seguono l'ora di scatto, nomi numerati come `IMG_2.jpg` e `IMG_10.jpg`, e due PNG senza data di scatto, il revisore apre la cartella e osserva l'ordine per nome, con `IMG_2.jpg` prima di `IMG_10.jpg`. Seleziona una cella, sceglie dal menu Vista «Ordina per» → «Data di scatto» e osserva le immagini nell'ordine di scatto, i due PNG in coda ordinati per nome, e la stessa cella ancora selezionata e visibile. Sceglie «Ordine decrescente» e osserva l'ordine invertito, con i PNG sempre in coda. Copia dal Terminale una nuova immagine con data di scatto intermedia e osserva la sua cella comparire nella posizione che le spetta. Chiude e riapre l'app, apre un'altra cartella e osserva l'ordine per data di scatto decrescente. Esegue infine il test documentato che ordina per data di scatto la cartella di 3.000 immagini e osserva sul terminale la latenza delle frecce sotto 100 ms al p95 mentre le date vengono lette.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Il menu Vista contiene «Ordina per» con nome, data di scatto, data di modifica e dimensione, raggiungibili anche con ⌃⌥⌘1, ⌃⌥⌘2, ⌃⌥⌘3 e ⌃⌥⌘4, e la voce «Ordine decrescente» che inverte l'ordine corrente.
+  - [ ] AC-2 - L'ordine per nome segue il confronto del Finder, con i numeri confrontati per valore; a parità di chiave le immagini sono ordinate per nome.
+  - [ ] AC-3 - Le immagini senza data di scatto leggibile stanno in coda, ordinate per nome, sia in ordine crescente sia decrescente.
+  - [ ] AC-4 - Dopo un cambio di ordinamento la selezione resta sulle stesse immagini e la cella corrente è portata in vista.
+  - [ ] AC-5 - Finché le date di scatto non sono tutte lette, la griglia resta nell'ordine precedente, la barra sotto la griglia mostra «Ordinamento in corso» e il nuovo ordine si applica una volta sola, a lettura completata.
+  - [ ] AC-6 - La lettura delle date di scatto è lavoro annullabile a priorità inferiore all'interazione: un test misura la latenza delle frecce sotto 100 ms al p95 mentre le date vengono lette su 3.000 immagini.
+  - [ ] AC-7 - Le immagini che una riconciliazione aggiunge alla vista prendono la posizione che l'ordinamento attivo assegna loro.
+  - [ ] AC-8 - Chiave e verso dell'ordinamento sono una preferenza unica dell'app, che persiste alla chiusura e riapertura e vale per ogni cartella aperta.
+
+  ## Fuori ambito
+
+  L'ordinamento per rating, che arriva con i giudizi nella Tappa 2; un ordinamento diverso per ciascuna cartella; l'ordinamento manuale per trascinamento; la conservazione delle date di scatto fra una sessione e l'altra, che arriva con la cache derivata (US-021). Sulle cartelle sincronizzate la lettura delle date non deve scaricare i file non materializzati (US-025).
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - lavoro annullabile a priorità inferiore all'interazione, sotto il budget comune
+  - `decisions/volume-class-observation` - la lettura dei metadati dell'immagine materializza un file non scaricato su Google Drive
+  - `references/prd` - FR-004, FR-029, NFR-P3, NFR-P5
+history:
+  - status: TODO
+    at: "2026-12-03T11:39:46Z"

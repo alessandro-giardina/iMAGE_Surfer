@@ -1,0 +1,40 @@
+schema: archetipo/spec/v2
+code: US-015
+title: Stato di freschezza della vista sempre visibile, con aggiornamento manuale e riconciliazione che parte comunque
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-014
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio vedere in ogni momento se la vista è aggiornata, si sta aggiornando, potrebbe essere vecchia o ha perso il volume, e poterla aggiornare io con un comando,
+  così che non debba mai chiedermi se quello che sto giudicando corrisponde a ciò che c'è sul disco.
+
+  ## Dimostra
+
+  Partendo da una cartella sul volume esterno APFS aperta nell'app, il revisore osserva nella barra sotto la griglia l'indicatore «Aggiornata». Avvia lo script documentato che scrive un file nella cartella ogni 100 ms per 60 secondi e osserva l'indicatore passare a «Aggiornamento in corso» entro il tempo massimo di avvio, anche se la raffica non si interrompe; a raffica finita osserva «Aggiornata». Preme ⌘R e osserva «Aggiornamento in corso» e poi «Aggiornata». Espelle il volume dal Finder e osserva «Volume non disponibile», con le celle ancora visibili; lo ricollega e osserva «Aggiornamento in corso» e poi «Aggiornata». Esegue infine il test automatico che blocca l'I/O della riconciliazione nel livello di accesso e osserva sul terminale l'interruzione alla scadenza, lo stato «Potenzialmente obsoleta» e un solo tentativo attivo per volta.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - La barra sotto la griglia mostra sempre uno dei quattro stati di freschezza: «Aggiornata», «Aggiornamento in corso», «Potenzialmente obsoleta», «Volume non disponibile».
+  - [ ] AC-2 - Il comando ⌘R, presente anche nel menu Vista, avvia una riconciliazione in qualunque stato e l'indicatore passa a «Aggiornamento in corso».
+  - [ ] AC-3 - Sotto una raffica che non si interrompe, una riconciliazione viene avviata entro il tempo massimo dichiarato, e al più una per finestra di quiete; il tempo massimo è un parametro dichiarato nel piano, con valore provvisorio fino alla calibrazione di US-016.
+  - [ ] AC-4 - Una riconciliazione il cui I/O non progredisce è interrotta alla scadenza dichiarata, l'indicatore passa a «Potenzialmente obsoleta» e l'interfaccia resta utilizzabile.
+  - [ ] AC-5 - Non sono mai attive due riconciliazioni sovrapposte sulla stessa cartella: un nuovo avvio mentre una è in corso la annulla o attende la sua fine, e il test lo conta.
+  - [ ] AC-6 - Lo smontaggio del volume della cartella aperta porta l'indicatore a «Volume non disponibile» lasciando visibili le celle già note; il rimontaggio avvia una riconciliazione e porta l'indicatore a «Aggiornata».
+
+  ## Fuori ambito
+
+  La calibrazione di finestra di quiete, tempo massimo di avvio e scadenza (US-016); la dichiarazione del supporto limitato e lo stato «Volume non disponibile» su ExFAT, cartelle sincronizzate e volumi di rete (US-024); l'annuncio dello stato a VoiceOver (US-028). Nessuna promessa che la riconciliazione si concluda entro un limite.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - si promette l'avvio, non il completamento; lo smontaggio di un volume esterno si osserva sul genitore del punto di montaggio, non sulla radice
+  - `references/prd` - FR-009, FR-010, FR-011, NFR-P11, NFR-A9, ADR-012
+history:
+  - status: TODO
+    at: "2026-12-03T11:36:23Z"

@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-014
+title: La vista segue la cartella quando un'altra applicazione la modifica, su APFS locale ed esterno
+epic:
+  code: EP-002
+priority: HIGH
+points: 5
+status: TODO
+blocked_by:
+  - US-010
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio che la griglia si aggiorni da sola quando aggiungo, rinomino, sostituisco o elimino immagini dal Finder o da un'altra applicazione, senza perdere la selezione né la posizione,
+  così che quello che vedo nell'app sia la mia cartella, e non una sua fotografia scattata all'apertura.
+
+  ## Dimostra
+
+  Partendo dalla fixture `Tests/Fixtures/mixed-folder/` copiata in una cartella sul disco interno e aperta nell'app, con la quinta cella selezionata e la griglia scorsa a metà, il revisore copia dal Terminale cinque nuove immagini nella cartella e osserva, dopo la finestra di quiete, cinque nuove celle e l'indicazione dei conteggi aggiornata, con la stessa cella selezionata e la stessa posizione di scorrimento. Rinomina dal Finder un'immagine non selezionata e osserva la cella con il nuovo nome. Sovrascrive un'immagine con un'altra di contenuto diverso e osserva la nuova anteprima. Elimina l'immagine selezionata e osserva la selezione passare alla cella successiva. Crea nella cartella un file nascosto, un `.DS_Store` e un file temporaneo `.tmp` e osserva che nel registro diagnostico documentato non compare alcuna riconciliazione. Ripete le prime due azioni su una cartella di un volume esterno APFS e osserva lo stesso comportamento.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Immagini aggiunte, rimosse, rinominate o con contenuto modificato da un'altra applicazione compaiono, scompaiono o si aggiornano nella griglia senza intervento dell'utente, su APFS locale e su volume esterno APFS.
+  - [ ] AC-2 - Ogni aggiornamento della vista è il risultato di una riconciliazione che rienumera la cartella e ne calcola la differenza rispetto allo stato conosciuto, mai del contenuto di un evento: un test che consegna eventi falsi, senza modifiche sul disco, osserva la griglia invariata.
+  - [ ] AC-3 - Una raffica di modifiche entro la finestra di quiete produce una sola riconciliazione, contata dal test; la durata della finestra è un parametro dichiarato nel piano, con valore provvisorio fino alla calibrazione di US-016.
+  - [ ] AC-4 - Un file ancora in scrittura entra nella vista solo quando dimensione e data di modifica si sono stabilizzate: durante la copia lenta di un'immagine grande non compare una cella «Non leggibile» transitoria.
+  - [ ] AC-5 - Dopo una riconciliazione la selezione e la posizione di scorrimento sono conservate; se l'immagine selezionata è stata rimossa, la selezione passa alla cella successiva, o alla precedente se era l'ultima.
+  - [ ] AC-6 - File nascosti, file di servizio del sistema come `.DS_Store` e file temporanei o di trasferimento incompleto non provocano riconciliazioni, contate dal registro diagnostico.
+  - [ ] AC-7 - L'osservazione riguarda la sola cartella aperta: una modifica in una sua sottocartella non provoca riconciliazioni, e chiudendo la cartella l'osservazione è sospesa.
+  - [ ] AC-8 - Con la cartella aperta e ferma per 60 secondi non parte alcuna riconciliazione e nessun lavoro resta in coda, contati dal registro diagnostico.
+
+  ## Fuori ambito
+
+  Lo stato di freschezza visibile, l'aggiornamento manuale, il tempo massimo di avvio e la scadenza dell'I/O (US-015); la calibrazione dei parametri sotto raffica (US-016); le modifiche avvenute ad app chiusa (US-022); ExFAT, cartelle sincronizzate e volumi di rete (US-024). Le scritture prodotte dall'app stessa non esistono ancora nella Tappa 1: la loro esclusione arriva con il sidecar, nella Tappa 2.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - notifiche con supporto completo su APFS locale ed esterno APFS; eventi come suggerimento, riconciliazione come verità
+  - `references/prd` - FR-006, FR-007, FR-008, FR-012, FR-018, NFR-A9, NFR-P11, ADR-012
+history:
+  - status: TODO
+    at: "2026-12-03T11:36:23Z"

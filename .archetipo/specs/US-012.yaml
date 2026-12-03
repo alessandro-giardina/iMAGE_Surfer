@@ -1,0 +1,39 @@
+schema: archetipo/spec/v2
+code: US-012
+title: Permessi chiesti solo dopo il gesto che li motiva, con uno stato chiaro quando l'accesso è negato
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-006
+scope: MVP
+body: |-
+  Come Adalgisa, la selezionatrice sotto scadenza,
+  voglio aprire l'app e lavorare su una cartella senza passare da schermate di permessi, e sapere esattamente cosa fare se macOS nega l'accesso a una cartella,
+  così che il primo utilizzo non mi faccia tornare al Finder per paura di un'app che chiede tutto.
+
+  ## Dimostra
+
+  Partendo da un Mac su cui i consensi dell'app sono stati azzerati con il comando `tccutil` documentato, il revisore avvia l'app e osserva la finestra con «Nessuna cartella aperta» e nessun dialogo di permesso. Apre con ⌘O una cartella in Documenti e osserva la griglia senza richieste aggiuntive. Nega poi l'accesso dell'app a Documenti in Impostazioni di Sistema, riapre la stessa cartella e osserva al posto della griglia lo stato «iMAGE Surfer non ha accesso a «Documenti»», con una frase che spiega come concederlo e il pulsante «Apri Impostazioni di Sistema»; preme il pulsante e osserva aprirsi la sezione Privacy e sicurezza corrispondente. Apre infine una cartella sulla Scrivania e osserva la griglia regolare. Apre le impostazioni dell'app e osserva la sezione «Accesso completo al disco» che spiega cosa cambia concedendolo, senza che l'app lo abbia mai chiesto.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - All'avvio, anche il primo, l'app non presenta alcuna richiesta di permesso né schermate introduttive sui permessi.
+  - [ ] AC-2 - Il bundle dichiara una motivazione di una frase per ogni categoria protetta che l'app può incontrare - Scrivania, Documenti, Download, volumi rimovibili, volumi di rete - e macOS la mostra nel proprio dialogo quando lo presenta.
+  - [ ] AC-3 - Quando la lettura della cartella fallisce per accesso negato, l'app mostra al posto della griglia lo stato che nomina la cartella, spiega in una frase come concedere l'accesso e offre il pulsante «Apri Impostazioni di Sistema», che apre la sezione Privacy e sicurezza corrispondente.
+  - [ ] AC-4 - Dopo un accesso negato l'app resta pienamente utilizzabile: aprire un'altra cartella accessibile mostra la sua griglia.
+  - [ ] AC-5 - Le impostazioni dell'app contengono la sezione «Accesso completo al disco», che spiega cosa cambia concedendolo e porta al pannello di sistema, e l'app non lo richiede in nessun altro punto.
+  - [ ] AC-6 - Lo stato di AC-3 è coperto da un test automatico che inietta un errore di accesso negato nel livello unico di accesso al filesystem.
+
+  ## Fuori ambito
+
+  Il ritrovamento delle cartelle recenti e dei preferiti, e il loro stato quando non sono più accessibili (US-020). Nessun onboarding generale dell'app. App Sandbox e bookmark con ambito di sicurezza sono una funzione di crescita. Quale gesto provochi il dialogo di sistema per un'app fuori sandbox su macOS 15 e successivi - dialogo di apertura, trascinamento, volume rimovibile - va verificato in pianificazione: AC-6 rende lo stato verificabile qualunque sia la risposta.
+
+  ## Contesto Wiki
+
+  - `references/prd` - FR-094, FR-095, FR-096, FR-097, NFR-S4, NFR-S5, ADR-005
+history:
+  - status: TODO
+    at: "2026-12-03T08:44:05Z"

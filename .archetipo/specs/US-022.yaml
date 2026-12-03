@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-022
+title: Cronologia degli eventi legata a volume e archivio, con riconciliazione completa quando non è affidabile e cartella aperta seguita se rinominata
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-021
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio che l'app non si fidi mai di una cronologia delle modifiche che non vale più, e che segua la cartella aperta se la rinomino o la sposto,
+  così che la griglia non mi mostri mai uno stato inventato dopo un rimontaggio, un ripristino o un evento perso.
+
+  ## Dimostra
+
+  Partendo da una cartella di prova sul volume esterno APFS già aperta e chiusa una volta, il revisore modifica la cartella ad app chiusa, riapre l'app e osserva nel registro diagnostico documentato la ripresa dagli eventi salvati, seguita dalla riconciliazione. Esegue la suite automatica documentata e osserva sul terminale, per ciascun caso, la riconciliazione completa con il suo motivo: UUID dell'archivio degli eventi cambiato, UUID del volume cambiato, identificatore d'evento oltre quello corrente, segnalazione di eventi persi, cambio della radice osservata; e in ogni caso selezione e anteprime conservate. Con la cartella aperta la rinomina dal Finder e osserva il nuovo nome nel titolo della finestra e la vista ancora aggiornata alle modifiche successive; la sposta nel Cestino e osserva al posto della griglia lo stato «La cartella non è più disponibile».
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - L'identificatore dell'ultimo evento elaborato è salvato insieme all'UUID del volume e all'UUID dell'archivio degli eventi del volume, e alla riapertura si usa solo se entrambi coincidono con quelli correnti.
+  - [ ] AC-2 - Un UUID di volume o di archivio diverso, un archivio assente, un identificatore d'evento successivo a quello corrente del sistema, una segnalazione di eventi persi o un cambio della radice osservata portano a una riconciliazione completa della cartella, mai all'interpretazione degli eventi.
+  - [ ] AC-3 - Il registro diagnostico riporta per ogni riconciliazione completa il motivo fra quelli di AC-2, e una suite automatica li provoca uno per uno, iniettandoli quando non sono provocabili sul disco.
+  - [ ] AC-4 - Dopo una riconciliazione completa la selezione, la posizione di scorrimento e le anteprime dei file con la stessa identità e validità sono conservate.
+  - [ ] AC-5 - Alla riapertura la riconciliazione avviene in ogni caso, anche quando gli eventi salvati sono applicabili: gli eventi accelerano, non sostituiscono la verifica.
+  - [ ] AC-6 - Se la cartella aperta viene rinominata o spostata sullo stesso volume, l'app continua a osservarla e il titolo della finestra mostra il nuovo nome.
+  - [ ] AC-7 - Se la cartella aperta viene eliminata o spostata nel Cestino, la griglia è sostituita dallo stato «La cartella non è più disponibile», e l'app resta utilizzabile per aprirne un'altra.
+
+  ## Fuori ambito
+
+  Il meccanismo per ExFAT, cartelle sincronizzate e volumi di rete, dove l'archivio degli eventi cambia o manca (US-024); la cronologia degli eventi delle sottocartelle, che non sono osservate. Nessuna provocazione distruttiva su un volume reale: la cancellazione di una partizione resta una prova del cancello n°2 e non entra nella suite.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - la cronologia perduta non si annuncia con un flag, si riconosce dagli UUID di volume e archivio; nessuna provocazione ha consegnato `MustScanSubDirs` o `RootChanged`
+  - `references/prd` - FR-013, FR-014, FR-015, FR-018, NFR-I6, ADR-012
+history:
+  - status: TODO
+    at: "2026-12-03T11:41:58Z"

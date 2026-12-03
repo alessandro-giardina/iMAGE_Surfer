@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-027
+title: Pannello di aiuto con tutte le scorciatoie attive, richiamabile con un tasto, e ogni funzione della Tappa 1 raggiungibile da tastiera
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 2
+status: TODO
+blocked_by:
+  - US-017
+  - US-018
+  - US-019
+  - US-020
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio richiamare con un tasto l'elenco delle scorciatoie che posso usare,
+  così che impari a lavorare senza mouse senza dover cercare i comandi nei menu.
+
+  ## Dimostra
+
+  Partendo dall'app con una cartella aperta, il revisore preme ? e osserva il pannello di aiuto con le scorciatoie raggruppate per contesto - generale, griglia, anteprima grande, pannello metadati, barra laterale - ciascuna con il tasto e una descrizione breve. Preme Esc e osserva il pannello chiudersi con la selezione invariata. Lo riapre dal menu Aiuto. Esegue il test documentato e osserva sul terminale che ogni comando con una scorciatoia nei menu compare nel pannello e viceversa. Apre infine la lista di controllo della tastiera nel resoconto e la ripercorre senza toccare mouse né trackpad: apertura di una cartella, recenti e preferiti, griglia, selezione, anteprima grande e zoom, pannello metadati e copia, ordinamento, aggiornamento manuale, impostazioni.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Il tasto ? apre e chiude il pannello di aiuto, che è anche nel menu Aiuto; Esc lo chiude lasciando invariate cartella, selezione e posizione di scorrimento.
+  - [ ] AC-2 - Il pannello elenca tutte le scorciatoie attive nella Tappa 1, raggruppate per contesto, con il tasto come appare sulla tastiera e una descrizione di una riga.
+  - [ ] AC-3 - Un test automatico verifica che ogni comando con una scorciatoia nei menu dell'app compaia nel pannello con lo stesso tasto, e che ogni voce del pannello corrisponda a un comando esistente.
+  - [ ] AC-4 - Il tasto ? funziona con la tastiera italiana e con quella statunitense.
+  - [ ] AC-5 - Il resoconto contiene una lista di controllo che raggiunge da sola tastiera ogni funzione della Tappa 1, e il revisore la percorre senza mouse né trackpad.
+
+  ## Fuori ambito
+
+  La personalizzazione delle scorciatoie; le scorciatoie dei giudizi e delle operazioni sui file, che arrivano nelle tappe successive e andranno aggiunte al pannello; un'introduzione guidata all'app.
+
+  ## Contesto Wiki
+
+  - `references/prd` - FR-027, FR-028, FR-098
+history:
+  - status: TODO
+    at: "2026-12-03T11:51:32Z"

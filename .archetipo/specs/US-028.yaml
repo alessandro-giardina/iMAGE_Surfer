@@ -1,0 +1,40 @@
+schema: archetipo/spec/v2
+code: US-028
+title: Accessibilità di sistema - VoiceOver, Riduci movimento, Aumenta contrasto e dimensione del testo
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 3
+status: TODO
+blocked_by:
+  - US-027
+scope: MVP
+body: |-
+  Come curatore che usa VoiceOver o ha bisogno di più contrasto e meno movimento,
+  voglio che griglia, anteprima grande, pannelli e stati dell'app siano leggibili dalle tecnologie assistive e rispettino le mie preferenze di sistema,
+  così che possa fare il triage di una cartella con gli stessi strumenti con cui uso il resto del Mac.
+
+  ## Dimostra
+
+  Partendo dalla fixture `Tests/Fixtures/mixed-folder/` aperta nell'app, il revisore attiva VoiceOver e si sposta con le frecce nella griglia, ascoltando per ogni cella il nome del file, la posizione e lo stato quando non è un'anteprima normale, come «Non leggibile». Apre il pannello metadati e ascolta nome e valore di ogni campo; aggiunge un file dal Terminale e ascolta l'annuncio del cambio dello stato di freschezza. Attiva *Riduci movimento* e osserva anteprima grande e zoom aprirsi senza animazioni di ingrandimento; attiva *Aumenta contrasto* e osserva il bordo della selezione e gli indicatori con contorni netti. Porta al massimo la dimensione del testo e osserva pannello metadati, barra laterale e pannello di aiuto senza testo troncato. Esegue infine la verifica automatica di accessibilità documentata e osserva sul terminale zero problemi sulle schermate principali.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Ogni cella della griglia espone a VoiceOver il nome del file, la posizione nella griglia e lo stato quando non è un'anteprima normale: «Non leggibile», «Non scaricato», «Anteprima non disponibile».
+  - [ ] AC-2 - Ogni controllo dell'app e ogni campo del pannello metadati espone un'etichetta, e il valore di un campo è letto insieme al suo nome.
+  - [ ] AC-3 - Il cambio dello stato di freschezza e la dichiarazione di supporto limitato sono annunciati da VoiceOver senza spostare il fuoco.
+  - [ ] AC-4 - Con *Riduci movimento* attivo, apertura e chiusura dell'anteprima grande, cambio di immagine e zoom avvengono senza animazioni di movimento o di ingrandimento.
+  - [ ] AC-5 - Con *Aumenta contrasto* attivo, la selezione nella griglia, gli stati delle celle e gli indicatori della barra restano distinguibili con contorni netti e senza affidarsi al solo colore.
+  - [ ] AC-6 - Pannello metadati, barra laterale, barra di stato e pannello di aiuto seguono la dimensione del testo scelta dall'utente senza troncamenti, fino alla dimensione massima.
+  - [ ] AC-7 - Una verifica automatica di accessibilità sulle schermate di griglia, anteprima grande, pannello metadati, barra laterale e pannello di aiuto non riporta problemi, e gira nella pipeline.
+
+  ## Fuori ambito
+
+  L'annuncio del giudizio assegnato e del suo stato di sincronizzazione, che arrivano con i giudizi nella Tappa 2; la descrizione automatica del contenuto delle immagini. Se macOS non espone alle app di terze parti la dimensione del testo di sistema, l'app offre lo stesso controllo nelle proprie impostazioni: la verifica è un compito di pianificazione.
+
+  ## Contesto Wiki
+
+  - `references/prd` - FR-098, FR-099, FR-100, NFR-I13
+history:
+  - status: TODO
+    at: "2026-12-03T11:51:32Z"

@@ -1,0 +1,42 @@
+schema: archetipo/spec/v2
+code: US-016
+title: Spike - misurare l'osservazione sotto raffica e calibrare finestra di quiete e tempo massimo di avvio
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-014
+  - US-015
+scope: MVP
+body: |-
+  Come Leonardo, architetto di iMAGE Surfer,
+  voglio misurare l'osservatore e il riconciliatore di prodotto sotto raffiche realistiche di modifiche, e scegliere con quelle misure finestra di quiete, tempo massimo di avvio e scadenza dell'I/O,
+  così che NFR-P11 passi da requisito dichiarato a requisito misurato, e che i valori provvisori di US-014 e US-015 siano sostituiti prima che la Tappa 2 scriva sidecar nella stessa cartella osservata.
+
+  ## Dimostra
+
+  Partendo dal repository con US-014 e US-015 completate, il revisore esegue la procedura versionata sotto `Spikes/05-event-burst/`, che usa il pacchetto `Catalog` di prodotto e non una sua copia, e osserva sul terminale le misure grezze di ogni scenario. Apre `Spikes/05-event-burst/RESULT.md` e osserva per ogni scenario il numero di riconciliazioni, il tempo dal primo evento all'avvio, il tempo dall'ultimo evento alla vista aggiornata e l'uso di CPU a riposo dopo la raffica, con ripetizioni e dispersione; osserva poi i tre valori scelti con la loro motivazione e la riga di esito su NFR-P11. Esegue infine il test di lunga durata sugli eventi aggiunto all'esecuzione notturna della pipeline e osserva l'esito «superato» con le soglie dichiarate.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - `RESULT.md` dichiara l'hardware e i volumi di misura, e ogni cifra riportata è attribuita a quella configurazione.
+  - [ ] AC-2 - Sono misurati almeno quattro scenari su APFS locale e su volume esterno APFS: lo scarico di una scheda di 2.000 immagini, la copia di 10.000 file, la scrittura continua di un file ogni 100 ms per 10 minuti, e la rinomina di 1.000 file in un solo comando; ogni scenario ha almeno 5 ripetizioni.
+  - [ ] AC-3 - Per ogni scenario sono riportati il numero di riconciliazioni, il tempo dal primo evento all'avvio della prima riconciliazione, il tempo dall'ultimo evento alla vista aggiornata e l'uso di CPU nei 60 secondi successivi alla raffica.
+  - [ ] AC-4 - `RESULT.md` sceglie i valori di finestra di quiete, tempo massimo di avvio e scadenza dell'I/O, ciascuno motivato dalle misure, e i valori provvisori di US-014 e US-015 sono sostituiti nel codice di prodotto con quelli scelti.
+  - [ ] AC-5 - `RESULT.md` chiude con l'esito su NFR-P11: **confermato**, oppure **emendato** con il testo di sostituzione; un comportamento non sostenibile è registrato come **non supportabile**, con la misura che lo dimostra, ed è un esito valido.
+  - [ ] AC-6 - Un test di lunga durata sugli eventi, con le soglie derivate dalle misure, gira nell'esecuzione notturna della pipeline sul ramo principale, e il superamento di una soglia fa fallire quell'esecuzione riportando il valore misurato.
+  - [ ] AC-7 - La voce «Finestra di quiete e tempo massimo di avvio della riconciliazione» in § *Assunti da Validare* del PRD e la pagina Wiki `decisions/volume-class-observation` riportano l'esito, senza contraddire `RESULT.md`.
+
+  ## Fuori ambito
+
+  Raffiche su ExFAT, cartelle sincronizzate e volumi di rete, che restano dichiarate come non misurate. Nessuna modifica al meccanismo per classe di volume (US-024). Nessuna nuova funzione dell'interfaccia: lo spike misura e calibra quella esistente. I file del dataset non sono versionati, la procedura che li genera sì.
+
+  ## Contesto Wiki
+
+  - `decisions/volume-class-observation` - il cancello n°2 non ha provato il comportamento sotto raffica
+  - `references/prd` - NFR-P11, FR-008, FR-009, FR-010, § Assunti da Validare, § Rischi Principali (tempesta di eventi del filesystem)
+history:
+  - status: TODO
+    at: "2026-12-03T11:36:23Z"

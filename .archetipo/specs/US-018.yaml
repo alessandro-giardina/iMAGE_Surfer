@@ -1,0 +1,40 @@
+schema: archetipo/spec/v2
+code: US-018
+title: Metadati di una selezione multipla con valori comuni e divergenti, e copia di un campo o del blocco intero
+epic:
+  code: EP-002
+priority: MEDIUM
+points: 2
+status: TODO
+blocked_by:
+  - US-013
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio vedere che cosa hanno in comune le immagini selezionate e copiare un valore o tutti i metadati con la tastiera,
+  così che capisca in un colpo se una raffica è stata scattata con la stessa ottica e possa incollare quei dati in una nota senza ricopiarli.
+
+  ## Dimostra
+
+  Partendo dalla fixture `Tests/Fixtures/metadata/` estesa con tre JPEG della stessa fotocamera e dello stesso obiettivo ma con ISO diversi, il revisore apre la cartella con il pannello metadati visibile, seleziona i tre JPEG e osserva in testa al pannello «3 immagini selezionate» e la dimensione totale, il modello di fotocamera e l'obiettivo con il loro valore, e il campo ISO con «Valori diversi». Preme Tab per portare il fuoco nel pannello, si sposta con ↓ fino al campo obiettivo, preme ⌘C e incolla in TextEdit osservando il solo valore dell'obiettivo. Preme ⌥⌘C e incolla osservando una riga «Campo: valore» per ogni campo, con «Valori diversi» per l'ISO e senza coordinate GPS. Mostra la posizione di un JPEG singolo, preme ⌥⌘C, incolla e osserva le coordinate incluse. Seleziona infine 1.000 immagini con ⌘A sulla cartella di 3.000 e osserva l'intestazione aggiornata subito e i valori completarsi mentre la griglia resta scorribile.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Con più immagini selezionate, il pannello mostra in testa il numero delle immagini selezionate e la loro dimensione totale.
+  - [ ] AC-2 - Ogni campo con lo stesso valore in tutte le immagini selezionate mostra quel valore; un campo con valori diversi mostra «Valori diversi»; un campo assente in tutte mostra «Assente».
+  - [ ] AC-3 - Con il fuoco nel pannello, raggiunto con Tab dalla griglia, ↑ e ↓ scorrono i campi e ⌘C copia negli appunti il solo valore del campo scelto; Tab riporta il fuoco alla griglia con la selezione invariata.
+  - [ ] AC-4 - Il comando ⌥⌘C, presente anche nel menu Modifica, copia negli appunti come testo l'intero blocco dei metadati mostrati, una riga «Campo: valore» per campo, per un'immagine sola o per la selezione multipla.
+  - [ ] AC-5 - Le coordinate GPS entrano nel blocco copiato solo se sono mostrate nel pannello dopo «Mostra posizione»; con la selezione multipla la sezione «Posizione» resta chiusa e il blocco non le contiene.
+  - [ ] AC-6 - Al cambio di selezione l'intestazione con il numero delle immagini si aggiorna entro 150 ms al p95; il calcolo dei valori comuni è lavoro annullabile, che si interrompe quando la selezione cambia, e un test lo verifica su una selezione di 1.000 immagini.
+
+  ## Fuori ambito
+
+  La modifica dei metadati, anche in blocco; l'esportazione dei metadati in un file; la copia dei file con ⌘C dalla griglia, che non è prevista nella Tappa 1. I file non leggibili contano nel numero delle selezionate e non contribuiscono ai valori.
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - lavoro annullabile, sotto il budget comune, a priorità inferiore all'interazione
+  - `references/prd` - FR-029, FR-030, FR-031, FR-098, NFR-P4, NFR-P5, NFR-S7
+history:
+  - status: TODO
+    at: "2026-12-03T11:39:46Z"

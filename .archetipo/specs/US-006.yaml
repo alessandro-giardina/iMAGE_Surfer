@@ -1,0 +1,43 @@
+schema: archetipo/spec/v2
+code: US-006
+title: Aprire una cartella e vedere solo le immagini, con il conteggio di ciò che non lo è
+epic:
+  code: EP-002
+  title: Tappa 1 - Il triage a tastiera in piedi da solo
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-005
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio aprire una cartella dal dialogo di sistema o trascinandola sull'app e vedere elencate soltanto le immagini, con il conteggio di ciò che ho lasciato fuori,
+  così che `.DS_Store`, PDF, ZIP e sidecar smettano di mescolarsi alle foto che devo giudicare.
+
+  ## Dimostra
+
+  Partendo dalla fixture versionata `Tests/Fixtures/mixed-folder/`, che contiene 12 file con tipo di sistema immagine (JPEG, HEIC, PNG e TIFF, con estensioni come `.JPG`, `.jpeg` e `.heif`, più un `.jpg` con contenuto di testo), 3 sidecar `.xmp` di immagini presenti, un `.xmp` orfano, un PDF, uno ZIP, un `.DS_Store` e un file `.dat` con contenuto JPEG, il revisore avvia l'app, preme ⌘O, sceglie la cartella e osserva una griglia di 12 celle, ciascuna con il nome del file, senza alcuna anteprima ancora. Osserva sotto la griglia l'indicazione «12 immagini · 3 file collegati · 5 altri elementi». Chiude la cartella, trascina la stessa cartella dal Finder sulla finestra e poi sull'icona dell'app nel Dock, e ogni volta osserva la stessa griglia e la stessa indicazione.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Il comando ⌘O apre il dialogo di sistema di scelta cartella, e la cartella scelta diventa la cartella aperta, il cui nome compare nel titolo della finestra.
+  - [ ] AC-2 - Trascinare una cartella sulla finestra o sull'icona dell'app la apre con lo stesso risultato di AC-1; trascinare un file che non è una cartella non cambia la cartella aperta e mostra il messaggio «Trascina una cartella, non un file».
+  - [ ] AC-3 - La griglia contiene una cella per ogni file il cui tipo di sistema (`UTType`) è conforme a `public.image`, comprese le varianti di maiuscole e di estensione (`.JPG`, `.jpeg`, `.heif`), senza leggere il contenuto dei file: sulla fixture il `.jpg` con contenuto di testo compare, e diventa una cella «Non leggibile» con US-009, mentre il `.dat` con contenuto JPEG non compare ed è contato fra gli altri elementi, come limite dichiarato.
+  - [ ] AC-4 - L'indicazione sotto la griglia riporta separatamente il numero delle immagini, dei file collegati - i sidecar `foto.jpg.xmp` di un'immagine presente - e degli altri elementi; sulla fixture è «12 immagini · 3 file collegati · 5 altri elementi», con il `.xmp` orfano e il `.dat` contati fra gli altri elementi.
+  - [ ] AC-5 - Nessun elemento non-immagine compare nella griglia, e le sottocartelle non sono discese né mostrate come celle.
+  - [ ] AC-6 - Una cartella senza immagini mostra lo stato «Nessuna immagine in questa cartella» insieme all'indicazione dei conteggi.
+  - [ ] AC-7 - Ogni lettura della cartella passa dal livello unico di accesso al filesystem, e nessun file della cartella viene aperto in scrittura.
+
+  ## Fuori ambito
+
+  Le anteprime delle immagini (US-007), l'ordinamento scelto dall'utente (le celle seguono l'ordine per nome), le cartelle recenti e i preferiti, l'aggiornamento della vista quando la cartella cambia, e ogni richiesta di permesso contestuale. Le sottocartelle non sono navigabili dalla griglia. Per i file non materializzati di una cartella sincronizzata vale US-025.
+
+  ## Contesto Wiki
+
+  - `architecture/context-map` - area prevista «Catalogo», oggi senza evidenza di codice
+  - `decisions/xmp-sidecar-write-protocol` - convenzione `foto.jpg.xmp` che definisce il file collegato
+  - `references/prd` - FR-001, FR-002, FR-003, FR-018, NFR-S5
+history:
+  - status: TODO
+    at: "2026-12-03T08:30:15Z"

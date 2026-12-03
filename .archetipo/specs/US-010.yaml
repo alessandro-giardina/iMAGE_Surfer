@@ -1,0 +1,41 @@
+schema: archetipo/spec/v2
+code: US-010
+title: Muoversi nella griglia con le sole frecce e costruire una selezione multipla da tastiera
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: TODO
+blocked_by:
+  - US-007
+scope: MVP
+body: |-
+  Come Guidalberto, il curatore di cartelle,
+  voglio spostarmi fra le anteprime con i soli tasti freccia e costruire una selezione multipla senza toccare il mouse,
+  così che il triage di centinaia di scatti sia un movimento continuo delle dita e non un'alternanza fra tastiera e trackpad.
+
+  ## Dimostra
+
+  Partendo dalla cartella di 3.000 immagini generata con la procedura versionata, il revisore la apre e osserva la prima cella selezionata. Preme → tre volte e osserva la selezione avanzare di tre celle; preme ↓ e osserva la selezione scendere di una riga nella stessa colonna; all'ultima cella di una riga preme → e osserva la selezione passare alla prima cella della riga successiva. Tiene premuto ↓ e osserva la griglia scorrere per mantenere visibile la cella selezionata, senza ritardi percepibili mentre le anteprime si caricano. Preme ⇧→ due volte e osserva tre celle selezionate; preme ⇧⌘I e osserva selezionate tutte le altre; preme ⌘A e osserva selezionate tutte; preme Esc e osserva selezionata la sola cella corrente. Esegue infine il test di latenza documentato e osserva sul terminale il p95 sotto 100 ms.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - All'apertura di una cartella la prima cella nell'ordine corrente è selezionata e ha il fuoco della tastiera.
+  - [ ] AC-2 - ← e → spostano la selezione di una cella in ordine di lettura, passando alla riga precedente o successiva ai bordi; ↑ e ↓ la spostano di una riga mantenendo la colonna. Alla prima e all'ultima cella della cartella la selezione resta ferma.
+  - [ ] AC-3 - La griglia scorre quanto basta a mantenere visibile la cella selezionata.
+  - [ ] AC-4 - ⇧ con una freccia estende la selezione dalla cella di partenza alla nuova cella corrente; ⌘A seleziona tutte le immagini; ⇧⌘I inverte la selezione; Esc riduce la selezione alla sola cella corrente.
+  - [ ] AC-5 - Il numero di immagini selezionate compare nell'indicazione sotto la griglia, nella forma «3 selezionate», quando la selezione contiene più di un'immagine.
+  - [ ] AC-6 - Lo spostamento della selezione risponde entro 100 ms al p95 mentre il caricamento delle anteprime è in corso, misurato da un test automatico ripetibile.
+  - [ ] AC-7 - I comandi di selezione compaiono nel menu Modifica con le loro scorciatoie, e la sequenza di AC-2 e AC-4 è coperta da un test d'interfaccia guidato dalla sola tastiera.
+
+  ## Fuori ambito
+
+  L'anteprima grande e la navigazione al suo interno (US-011); il clic e il ⌘-clic con il mouse, che restano quelli standard della griglia; l'ordinamento scelto dall'utente; la conservazione della selezione quando la cartella cambia sotto l'app (US-014). Il pannello di aiuto che elenca le scorciatoie arriva con US-027.
+
+  ## Contesto Wiki
+
+  - `decisions/work-admission-budget` - spostamento della selezione misurato sotto 3 ms dal cancello n°1 con il lavoro in sottofondo a pieno ritmo
+  - `references/prd` - FR-025, FR-026, FR-027, NFR-P3, ADR-008
+history:
+  - status: TODO
+    at: "2026-12-03T08:44:05Z"
