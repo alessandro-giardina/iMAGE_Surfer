@@ -14,10 +14,10 @@ sources:
     - path: Spikes/04-crash-recovery/Sources/CrashKit/ErrorClassifier.swift
       role: implementation
 review:
-    content_hash: sha256:fecc2e8ce0a9ec6b2063f2ecace0184d4a3212427833d879b5b694cc0296e82a
-    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    content_hash: sha256:d08f89290927f7ccb700450f66ae4957d9ebe3e778fd8e79a9bed0d404064f73
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
     evidence_hash: sha256:f3fc9d66608ac9f7670d0c57781d9ec5d2cda823a3ce9852c5d3f8c4d8c55d3f
-    reviewed_at: "2026-12-01T14:09:53Z"
+    reviewed_at: "2026-12-03T08:06:25Z"
 ---
 # Lotti di operazioni su file recuperabili con esiti dichiarati
 
@@ -34,7 +34,7 @@ Le forze che la decisione deve tenere insieme:
 - **I cinque esiti erano dichiarati, non misurati.** La revisione 1.3 del PRD aveva sostituito l'esito binario «ripreso o compensato» della 1.2 con cinque esiti: completato, compensato, parzialmente recuperato, bloccato in attesa dell'utente, abbandonato dall'utente. Nessuna misura diceva da quali punti di interruzione si raggiunge ciascuno, se la compensazione riporta lo stato precedente e quali casi finiscono legittimamente in «bloccato».
 - **«Bloccato in attesa dell'utente» richiede che l'utente lo sappia.** Un esito che sospende il lotto fa parte dell'interfaccia, non del registro interno. Va quindi riservato ai casi che solo l'utente può sbloccare, e la distinzione fra errore locale ed errore sistemico va decisa per ogni classe di errore.
 
-Il cancello n°4 ha registrato ADR-007 come **emendato**. La semantica descritta qui **sostituisce** la formulazione di ADR-007 nel PRD 1.3 (`docs/PRD.md`, riga 530). Il testo di sostituzione completo è in `RESULT.md` § *Esito su ADR-007*, sotto *Testo di sostituzione*, e il PRD non è stato modificato. Le differenze rispetto al PRD sono tre:
+Il cancello n°4 ha registrato ADR-007 come **emendato**. La semantica descritta qui **sostituisce** la formulazione di ADR-007 nel PRD 1.3 (`docs/PRD.md`, riga 530). Il testo di sostituzione completo è in `RESULT.md` § *Esito su ADR-007*, sotto *Testo di sostituzione*, ed è stato recepito in `docs/PRD.md` con la revisione 1.6, insieme ai requisiti che ne dipendono (FR-078, FR-079, FR-080, FR-083, FR-084). Le differenze rispetto al PRD sono tre:
 
 - gli esiti sono sei e non cinque: si aggiunge **interrotto prima di agire**;
 - «compensato» significa che ogni passo eseguito è stato riportato all'origine, **non** che il disco coincida con lo stato di partenza;

@@ -16,9 +16,9 @@ sources:
       role: product-intent
 review:
     content_hash: sha256:60d7c9d907c7cb14ff4a6ed7c5f220fdf19a7e6ab4c14c08a98fa40391ed5a29
-    evidence_revision: 703b2bb80d226a57fca4550a0921ec5a60a5af95
-    evidence_hash: sha256:fed3defee3484ae9ffeeb8b201364e5bab11a2bb2281c6d99a9970d5c060f956
-    reviewed_at: "2026-12-02T19:53:35Z"
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
+    evidence_hash: sha256:be26b7e839bd18e33d2274cf8ebd82704154b0fbd4fb46785435623bfb460129
+    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # iMAGE Surfer
 

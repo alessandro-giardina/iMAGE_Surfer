@@ -12,10 +12,10 @@ sources:
     - path: Spikes/01-scale-memory/Sources/BenchKit/RetentionBand.swift
       role: implementation
 review:
-    content_hash: sha256:86b01fb477ce3bf58466976ec95e3df9f1bbfe2aa1c0bbe49e3a4f59febce71c
-    evidence_revision: c3e7f7d9925451c8cee411c629402c840b557f5f
+    content_hash: sha256:25395918ca36be30547aaff4a2d186246018e00976040c2836ccb79aabe48e78
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
     evidence_hash: sha256:05b01062a40116fbba297be8f695213af7215eb49ca39fbe289a154a9e93a84d
-    reviewed_at: "2026-11-16T10:03:25Z"
+    reviewed_at: "2026-12-03T08:06:25Z"
 ---
 # Ammissione del lavoro con stime calibrate e banda di ritenzione
 
@@ -32,7 +32,7 @@ Le forze che la decisione deve tenere insieme:
 - **Una media non protegge dalla coda.** Un singolo elemento può costare molte volte il normale. Lo protegge solo una stima sulla coda della distribuzione, insieme a un limite per elemento che interrompe l'elemento invece del processo.
 - **La memoria è il rischio di esaurimento silenzioso** che il PRD identifica su cartelle da decine di migliaia di immagini. Per questo NFR-P9 chiede un tetto dichiarato e verificato da un test.
 
-Il cancello n°1 ha registrato ADR-009 come **emendato**. La politica descritta qui **sostituisce** la formulazione di ADR-009 nel PRD 1.3 (`docs/PRD.md`, riga 532). Il testo di sostituzione completo è in `RESULT.md` § *Esito*, e il PRD non è stato modificato. Le differenze rispetto al PRD sono quattro:
+Il cancello n°1 ha registrato ADR-009 come **emendato**. La politica descritta qui **sostituisce** la formulazione di ADR-009 nel PRD 1.3 (`docs/PRD.md`, riga 532). Il testo di sostituzione completo è in `RESULT.md` § *Esito*, ed è stato recepito in `docs/PRD.md` con la revisione 1.6, insieme ai testi di NFR-P9 e NFR-P10 e ad ADR-002, che ora toglie Quick Look dalla prima schermata. Le differenze rispetto al PRD sono quattro:
 
 - il percorso di anteprima è fissato;
 - le allocazioni una tantum dei framework diventano una riserva fissa per tipo di lavoro;

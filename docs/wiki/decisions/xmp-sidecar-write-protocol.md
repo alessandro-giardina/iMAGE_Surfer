@@ -19,9 +19,9 @@ sources:
       role: implementation
 review:
     content_hash: sha256:0ffbe8a15a9c113c4c1a5c369310d35d637aef16402265b6cb584b2c8c805cc2
-    evidence_revision: 703b2bb80d226a57fca4550a0921ec5a60a5af95
-    evidence_hash: sha256:68292b57b0ea38f68c42d7276f204b346e7dc83addd9f8956d6795327e68a87c
-    reviewed_at: "2026-12-02T20:03:54Z"
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
+    evidence_hash: sha256:fce71fb7cc0960a2f5cfc72ab53994e561f85e2ddc3185922bffbe363d27a40b
+    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato
 

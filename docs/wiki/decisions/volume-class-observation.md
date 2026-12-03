@@ -18,10 +18,10 @@ sources:
     - path: Spikes/02-fsevents-identity/Sources/ProbeKit/DatalessTrials.swift
       role: implementation
 review:
-    content_hash: sha256:a877608edb24ce518cdeccfb95d41d6238639f1b57934e78f8f8c7faaef07481
-    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    content_hash: sha256:afdb881bba9408b2f919a9dc96f27efc204095564f663334d59c3a533a2d2e3a
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
     evidence_hash: sha256:a98cb1eae30cdeedf654fc87a3894a0c431b4efba8e5b826f7cd446c5c732a95
-    reviewed_at: "2026-12-01T14:07:57Z"
+    reviewed_at: "2026-12-03T08:06:25Z"
 ---
 # Osservazione della cartella per classe di volume
 
@@ -51,7 +51,7 @@ La regola che sceglie il meccanismo è stata fissata dal piano prima della misur
 
 Una classe è **limitata** se il meccanismo non è `notifiche`, se una riga di FR-054 che il PRD dà `supportato` scende di livello, oppure se un'operazione di sola visualizzazione (O1–O5) provoca un trasferimento. La soglia di 600 ms e il periodo di 30 s sono regole del cancello: la soglia tiene una riconciliazione periodica entro il 2% del periodo.
 
-Il cancello n°2 ha registrato ADR-012 come **emendato**. La decisione descritta qui **sostituisce** la formulazione di ADR-012 nel PRD (`docs/PRD.md`, riga 535). Il testo di sostituzione completo è in `RESULT.md` § *Esito su ADR-012*, sotto *Testo di sostituzione*, e il PRD non è stato modificato.
+Il cancello n°2 ha registrato ADR-012 come **emendato**. La decisione descritta qui **sostituisce** la formulazione di ADR-012 nel PRD (`docs/PRD.md`, riga 535). Il testo di sostituzione completo è in `RESULT.md` § *Esito su ADR-012*, sotto *Testo di sostituzione*, ed è stato recepito in `docs/PRD.md` con la revisione 1.6, insieme ai requisiti che ne dipendono (FR-013, FR-014, FR-016, FR-017).
 
 <!-- archetipo:wiki section=decision -->
 

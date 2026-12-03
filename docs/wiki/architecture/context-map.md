@@ -10,9 +10,9 @@ sources:
       role: product-intent
 review:
     content_hash: sha256:d91c76368fc905d76553a198b3ef39f6a654212a758914252d624cad4487f416
-    evidence_revision: 703b2bb80d226a57fca4550a0921ec5a60a5af95
-    evidence_hash: sha256:ebe9e52c6fc450e76b92ea85bfcd2bc9bc01b1f9ab33763aa04f36df5e1e8a51
-    reviewed_at: "2026-12-02T19:53:35Z"
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
+    evidence_hash: sha256:379f0e3a04d4f890e38daff0144211abb7ac468c3205b7a227ee39ff1581124e
+    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # Mappa dei contesti
 

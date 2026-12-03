@@ -21,9 +21,9 @@ coverage:
       note: Banco di verifica usa-e-getta dei cancelli tecnici (oggi Spikes/01-scale-memory, cancello n°1, Spikes/02-fsevents-identity, cancello n°2, Spikes/03-xmp-roundtrip, cancello n°3, e Spikes/04-crash-recovery, cancello n°4), deliberatamente fuori dalla mappa dei domini di prodotto e da non riusare; la conoscenza durevole che ne deriva è in decisions/work-admission-budget, in decisions/file-identity-primitives, in decisions/volume-class-observation, in decisions/xmp-sidecar-write-protocol e in decisions/recoverable-file-batches.
 review:
     content_hash: sha256:6bfe426221ae117062dec02c7f8faa6e70ee690ab839ef99fc06e3e5503cd96a
-    evidence_revision: 703b2bb80d226a57fca4550a0921ec5a60a5af95
-    evidence_hash: sha256:9784e217415b37f5e880986d895043bdc68df99145773d54540140a56dfe9e5f
-    reviewed_at: "2026-12-02T19:53:35Z"
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
+    evidence_hash: sha256:11651a6e597811a50edc3529dcda1809793ad97f4d8640befe96cfbfab49a9f3
+    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # Mappa del codice
 

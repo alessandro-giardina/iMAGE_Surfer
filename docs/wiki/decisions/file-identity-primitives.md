@@ -18,10 +18,10 @@ sources:
     - path: Spikes/02-fsevents-identity/Sources/ProbeKit/MatrixRule.swift
       role: implementation
 review:
-    content_hash: sha256:d78cb12f7ffb059d117edca14a2edfde873cdea49fa3d1f8a0ac6eae3663cd71
-    evidence_revision: 80fa34970f115aa109fd2a7c0800a216ad45aafe
+    content_hash: sha256:1b8ca46ef4123e30e2ef5f6c4acd6df92398ca9ca8a2792d6c3701a9136442a2
+    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
     evidence_hash: sha256:58e5cae5457bd4ae5edddaa788349233cccdd042a16bd7c8094190376c2c2ba9
-    reviewed_at: "2026-12-01T14:07:57Z"
+    reviewed_at: "2026-12-03T08:06:25Z"
 ---
 # Identità dei file dalle primitive di sistema, misurata per classe di volume
 
@@ -41,7 +41,7 @@ Le forze che la decisione deve tenere insieme:
 
 La regola che sceglie la combinazione è stata fissata dal piano prima della misura: è l'insieme **minimo** di primitive che massimizza le celle prova × classe al livello `supportato`; a parità vince l'insieme con meno primitive, poi quello senza identificatore di documento, perché richiede `UF_TRACKED`, poi il primo in ordine lessicografico. **Il 2026-11-29, prima della misura reale, l'utente ha deciso un emendamento della regola:** l'identificatore di volume (`volumeUuid`) è escluso dalle candidate. Sopravvive per costruzione a ogni operazione nello stesso volume e non identifica alcun file: da solo fa risultare `supportato` una riga in cui nessuna identità del file è stata conservata, e in un'esecuzione locale di prova del banco la regola non emendata aveva scelto proprio `["volumeUuid"]`. Le candidate sono quindi le quattro primitive per file, `bookmark`, `documentId`, `fileId` e `resourceId`, cioè 15 sottoinsiemi non vuoti; l'identificatore di volume resta misurato come qualificatore. `RESULT.md` dichiara l'emendamento in § *Regole applicate, e un emendamento deciso prima della misura*, e nessuna regola di `MatrixRule` è stata cambiata dopo la misura.
 
-Il cancello n°2 ha registrato ADR-011 come **emendato**. La decisione descritta qui **sostituisce** la formulazione di ADR-011 nel PRD (`docs/PRD.md`, riga 534). Il testo di sostituzione completo è in `RESULT.md` § *Esito su ADR-011*, sotto *Testo di sostituzione*, e il PRD non è stato modificato.
+Il cancello n°2 ha registrato ADR-011 come **emendato**. La decisione descritta qui **sostituisce** la formulazione di ADR-011 nel PRD (`docs/PRD.md`, riga 534). Il testo di sostituzione completo è in `RESULT.md` § *Esito su ADR-011*, sotto *Testo di sostituzione*, ed è stato recepito in `docs/PRD.md` con la revisione 1.6, insieme alla matrice di FR-054 per classe di volume e a NFR-I10. La decisione sul flag `UF_TRACKED` vi è registrata come assunto da validare nella Tappa 2.
 
 <!-- archetipo:wiki section=decision -->
 
