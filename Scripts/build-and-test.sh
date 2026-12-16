@@ -31,19 +31,64 @@ usage() {
   echo "Uso: $0 [packages-build|packages-test|app-build|app-universal|all]" >&2
 }
 
+# Guardia delle dipendenze (NFR-S8, AC-7). Legge il manifest valutato da SwiftPM
+# (`swift package dump-package`), non il testo: una dichiarazione su più righe, con `name:` o da
+# registro non la aggira. Ammessi: GRDB.swift come unica dipendenza remota e, come dipendenze
+# locali, solo pacchetti fratelli sotto Packages/. Nel progetto Xcode sono ammessi solo
+# riferimenti locali sotto Packages/ e, come remoto, GRDB.swift.
+GRDB_URL_RE='^https://github\.com/groue/GRDB\.swift(\.git)?$'
+
 check_dependencies() {
-  local external local_paths
-  external=$(grep -nE '\.package\(\s*url:' Packages/*/Package.swift \
-    | grep -v 'https://github.com/groue/GRDB.swift' || true)
-  local_paths=$(grep -nE '\.package\(\s*(name:[^,]*,\s*)?path:' Packages/*/Package.swift \
-    | grep -vE 'path:\s*"\.\./[A-Za-z]+"' || true)
-  if [ -n "$external" ] || [ -n "$local_paths" ]; then
+  local root offending="" p found
+  root="$(pwd -P)"
+  for p in "${PACKAGES[@]}"; do
+    found=$(swift package dump-package --package-path "$p" | awk -v pkg="$p/Package.swift" \
+      -v grdb="$GRDB_URL_RE" -v allowed="$root/Packages" '
+        /^  "dependencies" : \[/ { in_deps = 1; next }
+        in_deps && /^  \]/ { in_deps = 0 }
+        !in_deps { next }
+        /"sourceControl" : \[/ { kind = "remota" }
+        /"fileSystem" : \[/ { kind = "locale" }
+        /"registry" : \[/ { print pkg ": dipendenza da registro" }
+        /"urlString" : "/ {
+          split($0, f, "\""); url = f[4]
+          if (url !~ grdb) print pkg ": dipendenza remota " url
+        }
+        kind == "locale" && /"path" : "/ {
+          split($0, f, "\""); path = f[4]; parent = path; sub(/\/[^\/]+$/, "", parent)
+          if (parent != allowed) print pkg ": dipendenza locale fuori da Packages/ " path
+        }
+      ')
+    [ -n "$found" ] && offending+="$found"$'\n'
+  done
+  found=$(grep -nE 'repositoryURL = ' "$PROJECT/project.pbxproj" \
+    | grep -vE 'repositoryURL = "?https://github\.com/groue/GRDB\.swift(\.git)?"?;' || true)
+  [ -n "$found" ] && offending+="$found"$'\n'
+  found=$(grep -nE 'relativePath = ' "$PROJECT/project.pbxproj" \
+    | grep -vE 'relativePath = "?Packages/[A-Za-z]+"?;' || true)
+  [ -n "$found" ] && offending+="$found"$'\n'
+  if [ -n "$offending" ]; then
     echo "Dipendenza non ammessa (NFR-S8 / AC-7):" >&2
-    [ -n "$external" ] && echo "$external" >&2
-    [ -n "$local_paths" ] && echo "$local_paths" >&2
+    printf '%s' "$offending" >&2
     exit 1
   fi
   echo "Dipendenze: nessuna dipendenza esterna non ammessa"
+}
+
+# Esegue xcodebuild. In GitHub Actions, se fallisce, ripete le righe `error:` come annotazioni
+# (`::error::`), che restano leggibili dalla pagina dell'esecuzione senza aprire il log.
+run_xcodebuild() {
+  local log
+  log="$(mktemp "${TMPDIR:-/tmp}/xcodebuild.XXXXXX")"
+  if xcodebuild "$@" 2>&1 | tee "$log"; then
+    rm -f "$log"
+    return 0
+  fi
+  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+    grep -E 'error:' "$log" | sort -u | head -20 | sed 's/^/::error::/' || true
+  fi
+  rm -f "$log"
+  return 1
 }
 
 packages_build() {
@@ -62,13 +107,13 @@ packages_test() {
 }
 
 app_build() {
-  xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
+  run_xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
     -derivedDataPath "$DERIVED" -quiet SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
   echo "==> app: build riuscita ($DERIVED/Build/Products/Debug/iMAGE Surfer.app)"
 }
 
 app_universal() {
-  xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+  run_xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
     -derivedDataPath "$DERIVED" -quiet ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
     SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
   local bin archs_found
