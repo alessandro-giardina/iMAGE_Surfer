@@ -26,4 +26,4 @@
 
 ## References
 
-* [PRD di iMAGE Surfer](references/prd.md) - Documento di requisiti di prodotto di iMAGE Surfer, dalla sessione di inception del 2026-08-24, dalle tre revisioni architetturali esterne, dalla revisione 1.4 sulle decisioni di ADR-013, dalle revisioni 1.5 e 1.6 che recepiscono gli esiti dei quattro cancelli tecnici e dalla revisione 1.7 sul binario universale (ADR-017); unica fonte dell'intento in assenza di codice di prodotto. _State: generated._
+* [PRD di iMAGE Surfer](references/prd.md) - Documento di requisiti di prodotto di iMAGE Surfer, dalla sessione di inception del 2026-08-24, dalle tre revisioni architetturali esterne, dalla revisione 1.4 sulle decisioni di ADR-013, dalle revisioni 1.5 e 1.6 che recepiscono gli esiti dei quattro cancelli tecnici e dalla revisione 1.7 sul binario universale (ADR-017); unica fonte dell'intento in assenza di codice di prodotto. _State: reviewed._

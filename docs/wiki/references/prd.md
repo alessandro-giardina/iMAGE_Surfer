@@ -2,10 +2,15 @@
 type: reference
 title: PRD di iMAGE Surfer
 description: Documento di requisiti di prodotto di iMAGE Surfer, dalla sessione di inception del 2026-08-24, dalle tre revisioni architetturali esterne, dalla revisione 1.4 sulle decisioni di ADR-013, dalle revisioni 1.5 e 1.6 che recepiscono gli esiti dei quattro cancelli tecnici e dalla revisione 1.7 sul binario universale (ADR-017); unica fonte dell'intento in assenza di codice di prodotto
-status: generated
+status: reviewed
 sources:
     - path: docs/PRD.md
       role: original
+review:
+    content_hash: sha256:6300c17eb761440c4b396e3ad6a9c87598a37ec9f1b60bbb8e11be2fdd1df95d
+    evidence_revision: 10e5275f03ff1cd4f2171bef65a8716c6d0e32f5
+    evidence_hash: sha256:1d99a7f075aa2bb3e615a9eff1c68740fedd0dfb7139347c8a331e8cb2c79226
+    reviewed_at: "2026-12-16T15:10:43Z"
 ---
 # PRD di iMAGE Surfer
 
