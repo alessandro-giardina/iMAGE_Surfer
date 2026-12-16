@@ -672,7 +672,7 @@ tasks:
   - id: TASK-08
     title: Wiki engineering/code-map - target applicativo, sette pacchetti scheletro e copertura dei nuovi confini
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-05
     body: |-
@@ -763,7 +763,7 @@ tasks:
   - id: TASK-10
     title: Wiki architecture/context-map - punto di ingresso e pacchetti scheletro senza contesti risolti
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-05
     body: |-

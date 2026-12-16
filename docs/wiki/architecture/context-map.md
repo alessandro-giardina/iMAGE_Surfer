@@ -1,18 +1,13 @@
 ---
 type: context-map
 title: Mappa dei contesti
-description: Confini logici di iMAGE Surfer; nessun contesto è evidenziato da codice di prodotto, le dodici aree previste dal PRD sono registrate come non risolte, ADR-009, ADR-007, ADR-011, ADR-012 e ADR-013 sono chiusi dai quattro cancelli di Tappa 0 e nessun ADR resta provvisorio
-status: reviewed
+description: Confini logici di iMAGE Surfer; nessun contesto è evidenziato da comportamento di prodotto, esiste lo scheletro con un punto di ingresso e sette pacchetti senza logica, le dodici aree previste dal PRD sono registrate come non risolte, ADR-009, ADR-007, ADR-011, ADR-012 e ADR-013 sono chiusi dai quattro cancelli di Tappa 0 e nessun ADR resta provvisorio
+status: generated
 sources:
     - path: .
       role: repository-inventory
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:d91c76368fc905d76553a198b3ef39f6a654212a758914252d624cad4487f416
-    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
-    evidence_hash: sha256:379f0e3a04d4f890e38daff0144211abb7ac468c3205b7a227ee39ff1581124e
-    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # Mappa dei contesti
 
@@ -20,30 +15,30 @@ review:
 
 ## Contesti
 
-**Nessun contesto delimitato e nessun candidato di capacità è oggi supportato da evidenza di codice di prodotto.** Non esistono sorgenti di prodotto, punti di ingresso dell'applicazione o schemi. L'unico codice del repository sono i banchi di misura usa-e-getta dei cancelli tecnici, quello del cancello n°1 (`Spikes/01-scale-memory/`), quello del cancello n°2 (`Spikes/02-fsevents-identity/`), quello del cancello n°3 (`Spikes/03-xmp-roundtrip/`) e quello del cancello n°4 (`Spikes/04-crash-recovery/`), deliberatamente fuori dalla mappa dei domini: vedi [Mappa del codice](/engineering/code-map.md).
+**Nessun contesto delimitato e nessun candidato di capacità è oggi supportato da evidenza di comportamento di prodotto.** Dalla spec US-005 esistono un punto di ingresso dell'applicazione (`App/iMAGESurferApp.swift`, che apre una finestra vuota) e sette pacchetti scheletro sotto `Packages/` — `Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache` e `DesignSystem` — ciascuno con il solo marcatore del modulo e un test, senza logica, dati o contratti. Portano il nome di aree della tabella qui sotto, ma un nome di pacchetto non delimita un contesto: nessun contesto è risolto, e non esistono schemi. Il resto del codice del repository sono i banchi di misura usa-e-getta dei cancelli tecnici, quello del cancello n°1 (`Spikes/01-scale-memory/`), quello del cancello n°2 (`Spikes/02-fsevents-identity/`), quello del cancello n°3 (`Spikes/03-xmp-roundtrip/`) e quello del cancello n°4 (`Spikes/04-crash-recovery/`), deliberatamente fuori dalla mappa dei domini: vedi [Mappa del codice](/engineering/code-map.md).
 
 Le aree di capacità **previste** dal PRD sono elencate qui sotto come attese di progettazione, non come contesti. Non hanno una pagina di dominio propria, e non ne avranno una fino a quando esisterà codice che ne dimostri il comportamento.
 
 | Area prevista | Responsabilità attesa | Evidenza attuale |
 |---|---|---|
-| Catalogo cartella | enumerazione, filtro per tipo immagine, identità dalle primitive di sistema e validità come chiavi distinte, osservazione con riconciliazione per differenza e tempo massimo, ordinamenti | nessun codice di prodotto, ma una **combinazione di primitive e un meccanismo per classe misurati e chiusi** dal cancello n°2: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Identità su identificatore di file e di documento (`documentId` + `fileId`) qualificati dall'identificatore di volume; classi a supporto limitato `external-exfat` (aggiornamento manuale), `sync-gdrive` (notifiche) e `network-smb` (notifiche e riconciliazione periodica), da `Spikes/02-fsevents-identity/RESULT.md` |
-| Metadati | lettura e normalizzazione di EXIF/IPTC/GPS e proprietà immagine | nessuna |
+| Catalogo cartella | enumerazione, filtro per tipo immagine, identità dalle primitive di sistema e validità come chiavi distinte, osservazione con riconciliazione per differenza e tempo massimo, ordinamenti | pacchetto scheletro `Packages/Catalog` senza logica, ma una **combinazione di primitive e un meccanismo per classe misurati e chiusi** dal cancello n°2: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Identità su identificatore di file e di documento (`documentId` + `fileId`) qualificati dall'identificatore di volume; classi a supporto limitato `external-exfat` (aggiornamento manuale), `sync-gdrive` (notifiche) e `network-smb` (notifiche e riconciliazione periodica), da `Spikes/02-fsevents-identity/RESULT.md` |
+| Metadati | lettura e normalizzazione di EXIF/IPTC/GPS e proprietà immagine | pacchetto scheletro `Packages/Metadata` senza logica |
 | Sidecar | scrittura atomica del singolo file XMP affiancato, coordinamento **cooperativo** con controllo della versione dentro l'accesso coordinato, verifica dopo la sostituzione, recupero da scritture non coordinate, conservazione dei campi di terzi | nessun codice di prodotto, ma un **protocollo di scrittura misurato e chiuso** dal cancello n°3: [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md). Nome `foto.jpg.xmp`, scarto come `xmp:Label = Reject` indipendente dalle stelle, etichetta di terzi conservata nel sidecar stesso in un campo privato dell'app, controllo della versione per campi del giudizio e sostituzione per scambio (`renamex_np` con `RENAME_SWAP`), la strategia adottata, che contro uno scrittore simulato non coordinato rileva P1 al controllo, P2 alla sostituzione e P3 alla verifica in 20 ripetizioni su 20, mentre P4 è rilevato solo all'accesso successivo; misurato su un solo volume APFS interno, con l'interoperabilità con gli strumenti reali **non misurata**, da `Spikes/03-xmp-roundtrip/RESULT.md` |
-| Anteprime | generazione, cache su disco, decodifica sempre ridimensionata | nessuna |
-| Ammissione del lavoro | code specializzate per tipo sotto budget comune; **stime al p95 misurato per tipo di lavoro, formato e classe**, con margine 1,5, riserva fissa per tipo di lavoro e limite per singolo elemento; banda di ritenzione con isteresi a soglie dichiarate, entrata 0,5 e uscita 1,0 schermate | nessun codice di prodotto, ma una **politica misurata e chiusa** dal cancello n°1: [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) |
+| Anteprime | generazione, cache su disco, decodifica sempre ridimensionata | pacchetto scheletro `Packages/Thumbnails` senza logica |
+| Ammissione del lavoro | code specializzate per tipo sotto budget comune; **stime al p95 misurato per tipo di lavoro, formato e classe**, con margine 1,5, riserva fissa per tipo di lavoro e limite per singolo elemento; banda di ritenzione con isteresi a soglie dichiarate, entrata 0,5 e uscita 1,0 schermate | pacchetto scheletro `Packages/Work` senza logica, ma una **politica misurata e chiusa** dal cancello n°1: [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) |
 | Duplicati | duplicati esatti per contenuto a stadi di costo crescente e gruppi di quasi-duplicati | nessuna |
 | Qualità e selezione | soggetto, qualità tecnica, punteggio estetico, punteggio scomposto con sovrapposizioni dichiarate e versionamento semantico | nessuna |
-| Accesso al filesystem | punto unico di scrittura, bookmark delle cartelle, richiesta contestuale dei permessi. Confine **di codice**, non di sicurezza | nessuna |
+| Accesso al filesystem | punto unico di scrittura, bookmark delle cartelle, richiesta contestuale dei permessi. Confine **di codice**, non di sicurezza | pacchetto scheletro `Packages/Access` senza logica |
 | Operazioni su file | lotto recuperabile e non atomico: macchina a stati con log di intenti scritto prima dell'azione, ricontrollo delle precondizioni, passi idempotenti; **sei esiti**, i cinque del PRD con «compensato» che riporta all'origine ogni passo eseguito e dichiara gli scostamenti, più «interrotto prima di agire»; stato riconosciuto **dal disco** e file cercati per digest, anche nel Cestino; errori **classificati per ambito**, nell'ordine volume, scrittura, spazio e cause locali e mai dal solo errno: tre classi sistemiche sospendono il lotto, cinque locali fanno saltare il file; eliminazioni dal Cestino | nessun codice di prodotto, ma una **semantica di recupero misurata e chiusa** dal cancello n°4: [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md) |
-| Cache derivata | archivio eliminabile dei soli dati ricalcolabili; **non autorevole**, può restare indietro ed essere riallineata | nessuna |
+| Cache derivata | archivio eliminabile dei soli dati ricalcolabili; **non autorevole**, può restare indietro ed essere riallineata | pacchetto scheletro `Packages/DerivedCache` senza logica |
 | Stato durevole | archivio non eliminabile **con contratto operativo proprio** (integrità, recupero da corruzione, retention limitata, disco pieno definito): registro, lotti aperti, scritture in attesa o fallite, stato di sincronizzazione | nessuna. Il cancello n°4 ha usato un registro sostitutivo, un file JSONL scritto con una sola `write(2)` per record seguita da `F_FULLFSYNC`, e **non** prova il contratto operativo di durabilità di ADR-003. La frase di ADR-007 «il registro vive in `DurableState`» resta quella del PRD, non verificata |
-| Interfaccia | griglia, anteprima grande, pannello metadati, mappa dei tasti | nessuna |
+| Interfaccia | griglia, anteprima grande, pannello metadati, mappa dei tasti | pacchetto scheletro `Packages/DesignSystem` senza logica, con il solo componente condiviso `EmptyStateView`, e la finestra vuota del target applicativo |
 
 <!-- archetipo:wiki section=relationships -->
 
 ## Relazioni
 
-Nessuna relazione tra contesti è osservabile: non esistendo codice, non esistono collaborazioni, contratti o dipendenze da classificare. **Nessun nome di relazione DDD viene assegnato**, in nessun caso, perché nessuno sarebbe supportato da evidenza.
+Nessuna relazione tra contesti è osservabile: i pacchetti scheletro non dipendono l'uno dall'altro e non espongono contratti, quindi non esistono collaborazioni o dipendenze da classificare. L'unica dipendenza nel codice è quella del target applicativo verso i pacchetti, che è cablaggio e non relazione fra contesti. **Nessun nome di relazione DDD viene assegnato**, in nessun caso, perché nessuno sarebbe supportato da evidenza.
 
 La sola dipendenza direzionale documentata nel PRD, e da verificare quando il codice esisterà, è che le aree previste consumano servizi del sistema operativo (anteprime, lettura immagini, visione artificiale, Cestino, eventi del filesystem) e non li incapsulano in un livello proprio, tranne che per l'accesso in scrittura al filesystem, che il PRD prescrive concentrato in un unico punto.
 

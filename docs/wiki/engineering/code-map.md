@@ -1,9 +1,19 @@
 ---
 type: code-map
 title: Mappa del codice
-description: Crosswalk fisico da domini a codice; tutto il codice del repository sta nei quattro banchi di verifica usa-e-getta dei cancelli n°1, n°2, n°3 e n°4, fuori da ogni dominio di prodotto, quindi la mappa dei domini è vuota
-status: reviewed
+description: Crosswalk fisico da domini a codice; un target applicativo sottile sotto App e sette pacchetti di prodotto scheletro sotto Packages, con il solo marcatore del modulo e senza logica di dominio, accanto ai quattro banchi di verifica usa-e-getta dei cancelli n°1, n°2, n°3 e n°4, fuori da ogni dominio di prodotto
+status: generated
 sources:
+    - path: App
+      role: implementation
+    - path: Packages
+      role: implementation
+    - path: iMAGESurfer.xcodeproj
+      role: implementation
+    - path: Scripts
+      role: implementation
+    - path: .github/workflows/ci.yml
+      role: implementation
     - path: Spikes/01-scale-memory
       role: implementation
     - path: Spikes/02-fsevents-identity
@@ -16,14 +26,23 @@ sources:
       role: documentation-inventory
 coverage:
     - kind: boundary
+      path: App
+      status: mapped
+      pages: [engineering/code-map]
+      note: Target applicativo sottile, solo ciclo di vita e finestra (App/iMAGESurferApp.swift, App/RootView.swift).
+    - kind: boundary
+      path: Packages
+      status: partial
+      note: Sette pacchetti scheletro (Catalog, Metadata, Thumbnails, Work, Access, DerivedCache, DesignSystem) con il solo marcatore del modulo e un test; la pagina di dominio nasce con la prima spec che vi aggiunge comportamento. DesignSystem contiene il primo componente condiviso EmptyStateView.
+    - kind: boundary
+      path: Scripts
+      status: mapped
+      pages: [engineering/code-map, operations/development]
+      note: Automazione di sviluppo, non codice di prodotto - il comando unico di build e test (build-and-test.sh) e il lint (lint.sh), richiamati anche dalla CI.
+    - kind: boundary
       path: Spikes
       status: excluded
       note: Banco di verifica usa-e-getta dei cancelli tecnici (oggi Spikes/01-scale-memory, cancello n°1, Spikes/02-fsevents-identity, cancello n°2, Spikes/03-xmp-roundtrip, cancello n°3, e Spikes/04-crash-recovery, cancello n°4), deliberatamente fuori dalla mappa dei domini di prodotto e da non riusare; la conoscenza durevole che ne deriva è in decisions/work-admission-budget, in decisions/file-identity-primitives, in decisions/volume-class-observation, in decisions/xmp-sidecar-write-protocol e in decisions/recoverable-file-batches.
-review:
-    content_hash: sha256:6bfe426221ae117062dec02c7f8faa6e70ee690ab839ef99fc06e3e5503cd96a
-    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
-    evidence_hash: sha256:11651a6e597811a50edc3529dcda1809793ad97f4d8640befe96cfbfab49a9f3
-    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # Mappa del codice
 
@@ -31,19 +50,26 @@ review:
 
 ## Da dominio a codice
 
-**La tabella è vuota perché esiste codice, ma non appartiene a nessun dominio di prodotto.** Il repository contiene la documentazione di prodotto (`docs/PRD.md`) e quattro pacchetti Swift di verifica, ciascuno legato al proprio cancello tecnico: `Spikes/01-scale-memory/`, il banco di misura del cancello n°1, `Spikes/02-fsevents-identity/`, il banco di misura delle primitive di identità e degli eventi del cancello n°2, `Spikes/03-xmp-roundtrip/`, il banco del protocollo di scrittura del sidecar XMP del cancello n°3, e `Spikes/04-crash-recovery/`, il banco di iniezione di arresti del cancello n°4. Ciascun pacchetto ha un manifest SwiftPM, sorgenti, eseguibili propri e una suite di test, ed è materiale di verifica, non codice di prodotto. Non esistono punti di ingresso dell'applicazione, contratti pubblici, schemi di persistenza, automazioni o infrastruttura.
+**Esiste lo scheletro del prodotto, ma nessun dominio ha ancora comportamento.** Dalla spec US-005 il repository contiene un target applicativo Xcode sottile (`iMAGESurfer.xcodeproj`, sorgenti sotto `App/`) sopra sette pacchetti SPM locali sotto `Packages/`. Ogni pacchetto ha un manifest proprio, un solo sorgente con il marcatore del modulo (`public enum <Nome>Module`) e una suite Swift Testing che ne prova il collegamento; nessun pacchetto contiene logica di dominio, dati posseduti o integrazioni, e nessuno dipende da un altro. I nomi dei pacchetti sono quelli dei contesti previsti dal PRD, ma **nessun contesto è delimitato dal codice**: vedi [Mappa dei contesti](/architecture/context-map.md).
 
 | Dominio | UI | Punti di ingresso | Logica applicativa/dominio | Dati posseduti | Integrazioni | Test | Pagina Wiki |
 |---|---|---|---|---|---|---|---|
-| — nessun dominio mappato — | — | — | — | — | — | — | — |
+| Applicazione (target `iMAGESurfer`) | `App/RootView.swift`: finestra con lo stato vuoto «Nessuna cartella aperta» | `App/iMAGESurferApp.swift` (`@main`, `WindowGroup("iMAGE Surfer")`) | — | — | i sette pacchetti, come prodotti locali | nessuno (XCUITest rinviato) | — |
+| Catalogo cartella | — | — | `Packages/Catalog/Sources/Catalog`, solo il marcatore | — | — | `Packages/Catalog/Tests/CatalogTests` | — |
+| Metadati | — | — | `Packages/Metadata/Sources/Metadata`, solo il marcatore | — | — | `Packages/Metadata/Tests/MetadataTests` | — |
+| Anteprime | — | — | `Packages/Thumbnails/Sources/Thumbnails`, solo il marcatore | — | — | `Packages/Thumbnails/Tests/ThumbnailsTests` | — |
+| Ammissione del lavoro | — | — | `Packages/Work/Sources/Work`, solo il marcatore | — | — | `Packages/Work/Tests/WorkTests` | — |
+| Accesso al filesystem | — | — | `Packages/Access/Sources/Access`, solo il marcatore | — | — | `Packages/Access/Tests/AccessTests` | — |
+| Cache derivata | — | — | `Packages/DerivedCache/Sources/DerivedCache`, solo il marcatore | — | — | `Packages/DerivedCache/Tests/DerivedCacheTests` | — |
+| Interfaccia (componenti condivisi) | `Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift` | — | `Packages/DesignSystem/Sources/DesignSystem`, marcatore ed `EmptyStateView` | — | — | `Packages/DesignSystem/Tests/DesignSystemTests` | — |
 
-La struttura di directory prevista dal PRD (target applicativo Xcode sopra pacchetti SPM locali: `Catalog`, `Metadata`, `Thumbnails`, `Duplicates`, `Quality`, `FileOps`, `IndexStore`, `DesignSystem`) è **intento di progettazione documentato** e continua a non esistere su disco. `Spikes/` non la anticipa: ciascun banco ha una struttura propria, una libreria (`BenchKit`, `ProbeKit`, `XMPKit` o `CrashKit`) più eseguibili, pensata per verificare un cancello e non per essere riusata. Attribuzione: [PRD di iMAGE Surfer](/references/prd.md).
+L'elenco dei pacchetti del PRD (§ *Project Structure*) comprende anche `Sidecar`, `Duplicates`, `Quality`, `FileOps` e `DurableState`: **non esistono ancora** e nascono con la prima spec che li usa. Ogni pacchetto si aggiunge come directory sotto `Packages/` con un proprio `Package.swift`; il comando di build e test lo scopre da sé (vedi [Sviluppo e operatività](/operations/development.md)). `Spikes/` non anticipa la struttura del prodotto: ciascun banco ha una struttura propria, una libreria (`BenchKit`, `ProbeKit`, `XMPKit` o `CrashKit`) più eseguibili, pensata per verificare un cancello e non per essere riusata. Attribuzione: [PRD di iMAGE Surfer](/references/prd.md).
 
 <!-- archetipo:wiki section=shared -->
 
 ## Codice condiviso
 
-Nessuno nel prodotto, che non ha ancora codice. Nessuno nemmeno fra i quattro banchi: ciascuno ha la propria libreria, `BenchKit` in `Spikes/01-scale-memory/`, `ProbeKit` in `Spikes/02-fsevents-identity/`, `XMPKit` in `Spikes/03-xmp-roundtrip/` e `CrashKit` in `Spikes/04-crash-recovery/`, e nessuno dipende dagli altri. Le poche parti riprese da un banco precedente sono copiate, non importate: il banco n°4 ha ripreso dal n°1 il blocco del manifest per i soli Command Line Tools e due funzioni di supporto dei test; il banco n°2 ha ripreso dal n°4 lo stesso blocco del manifest, l'impronta dell'host `HostFingerprint` e gli helper dei test che leggono `RESULT.md`; il banco n°3 ha ripreso dal n°2 il blocco del manifest, `HostFingerprint`, `ProcessRunner`, lo schema del manifest delle fixture e gli helper dei test che leggono `RESULT.md`.
+Nel prodotto, un solo componente: `EmptyStateView` di `DesignSystem` (`Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift`), lo stato vuoto con titolo e simbolo, usato da `App/RootView.swift`. Il target applicativo dipende dai pacchetti e mai il contrario; nessun pacchetto dipende da un altro. Nessun codice condiviso fra il prodotto e i banchi. Nessuno nemmeno fra i quattro banchi: ciascuno ha la propria libreria, `BenchKit` in `Spikes/01-scale-memory/`, `ProbeKit` in `Spikes/02-fsevents-identity/`, `XMPKit` in `Spikes/03-xmp-roundtrip/` e `CrashKit` in `Spikes/04-crash-recovery/`, e nessuno dipende dagli altri. Le poche parti riprese da un banco precedente sono copiate, non importate: il banco n°4 ha ripreso dal n°1 il blocco del manifest per i soli Command Line Tools e due funzioni di supporto dei test; il banco n°2 ha ripreso dal n°4 lo stesso blocco del manifest, l'impronta dell'host `HostFingerprint` e gli helper dei test che leggono `RESULT.md`; il banco n°3 ha ripreso dal n°2 il blocco del manifest, `HostFingerprint`, `ProcessRunner`, lo schema del manifest delle fixture e gli helper dei test che leggono `RESULT.md`.
 
 Dentro ciascun banco la libreria è condivisa dai suoi eseguibili e dalla sua suite di test: `BenchKit` da `gen-dataset`, `bench` e `BenchKitTests`; `ProbeKit` da `fsbench` e `ProbeKitTests`; `XMPKit` da `xmpbench`, `xmpwriter` e `XMPKitTests`; `CrashKit` da `crashbench` e `CrashKitTests`. È materiale di verifica interno ai banchi e non va condiviso con il prodotto.
 
@@ -51,7 +77,18 @@ Dentro ciascun banco la libreria è condivisa dai suoi eseguibili e dalla sua su
 
 ## Codice non mappato
 
-Tutto il codice del repository è fuori dalla mappa dei domini, per scelta. Sono quattro banchi di verifica, uno per cancello tecnico:
+Fuori dalla mappa dei domini, per scelta, stanno l'automazione di sviluppo e i quattro banchi di verifica.
+
+Automazione e configurazione di sviluppo, introdotte con US-005, che non sono codice di prodotto:
+
+- `Scripts/build-and-test.sh` — il comando unico di build e test, con la guardia delle dipendenze;
+- `Scripts/lint.sh`, con le configurazioni `.swift-format` e `.swiftlint.yml`;
+- `.github/workflows/ci.yml` — la pipeline di integrazione continua, che richiama gli stessi script;
+- `iMAGESurfer.xcodeproj` — il progetto scritto a mano, con lo schema condiviso `iMAGESurfer`.
+
+Il loro uso è descritto in [Sviluppo e operatività](/operations/development.md).
+
+I quattro banchi di verifica, uno per cancello tecnico:
 
 - `Spikes/01-scale-memory/` — banco di misura del cancello tecnico n°1. È un pacchetto SwiftPM senza dipendenze esterne. Ne fanno parte:
   - la libreria `BenchKit`: campionatore `phys_footprint`, statistica delle ripetizioni, impronta hardware, schema dei risultati e banchi;
@@ -96,11 +133,16 @@ Il resto del repository è documentazione di prodotto e configurazione di proces
 
 ## Copertura
 
-Esistono file sorgente, ma **nessun confine di capacità di prodotto**. `archetipo wiki inspect` restituisce un solo confine, `Spikes`, di tipo `source` con 153 file Swift, e nessun candidato di capacità. Il confine è rappresentato nella voce `coverage` del frontmatter con stato **`excluded`**: contiene i banchi di verifica usa-e-getta dei cancelli tecnici, oggi `Spikes/01-scale-memory/` (cancello n°1), `Spikes/02-fsevents-identity/` (cancello n°2), `Spikes/03-xmp-roundtrip/` (cancello n°3) e `Spikes/04-crash-recovery/` (cancello n°4), deliberatamente fuori dalla mappa dei domini. La conoscenza durevole che ne deriva è in cinque pagine di decisione: [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md), [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md), [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md), [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) e [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md). Non è registrata nessuna voce di capacità, perché non ce n'è alcuna da rappresentare.
+`archetipo wiki inspect` restituisce quattro confini, tutti di tipo `source`, e **nessun candidato di capacità**. Ciascuno è rappresentato nella voce `coverage` del frontmatter:
 
-Aree dichiarate come non ispezionate dallo strumento: `Spikes`, di cui viene letto solo un campione rappresentativo dei file. Oggi il campione conta 8 file, tutti della suite `BenchKitTests` di `Spikes/01-scale-memory/`. L'inventario dei test elenca invece le suite di tutti e quattro i banchi, `BenchKitTests`, `ProbeKitTests`, `XMPKitTests` e `CrashKitTests`. Esclusioni riportate: metadati del repository, directory di dipendenze e build, radice della Wiki configurata.
+- `App` — **`mapped`** su questa pagina: il target applicativo sottile, con il solo ciclo di vita e la finestra;
+- `Packages` — **`partial`**: i sette pacchetti scheletro sono mappati fisicamente nella tabella qui sopra, ma non hanno comportamento né pagina di dominio, che nascerà con la prima spec che vi aggiunge logica;
+- `Scripts` — **`mapped`** su questa pagina e su [Sviluppo e operatività](/operations/development.md): automazione di sviluppo, non codice di prodotto;
+- `Spikes` — **`excluded`**: i banchi di verifica usa-e-getta dei cancelli tecnici, `Spikes/01-scale-memory/` (cancello n°1), `Spikes/02-fsevents-identity/` (cancello n°2), `Spikes/03-xmp-roundtrip/` (cancello n°3) e `Spikes/04-crash-recovery/` (cancello n°4), deliberatamente fuori dalla mappa dei domini. La conoscenza durevole che ne deriva è in cinque pagine di decisione: [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md), [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md), [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md), [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) e [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md).
 
-La pagina era ancorata alla radice del progetto perché la sua affermazione centrale era l'assenza di codice. Comparsa la prima directory sorgente reale, l'ancoraggio è stato ristretto a `Spikes/01-scale-memory`; con i banchi successivi si aggiungono `Spikes/04-crash-recovery`, `Spikes/02-fsevents-identity` e `Spikes/03-xmp-roundtrip`, più `docs` per la documentazione. Le directory del codice di prodotto si aggiungeranno quando esisteranno.
+Aree dichiarate come non ispezionate dallo strumento: `Packages` e `Spikes`, di cui viene letto solo un campione rappresentativo dei file. Esclusioni riportate: metadati del repository, directory di dipendenze e build, radice della Wiki configurata.
+
+La pagina era ancorata alla radice del progetto perché la sua affermazione centrale era l'assenza di codice; comparsi i banchi, l'ancoraggio è passato alle loro directory, più `docs` per la documentazione. Con US-005 si aggiungono le directory del codice di prodotto, `App` e `Packages`, e quelle dell'automazione, `Scripts` e `.github/workflows/ci.yml`, insieme a `iMAGESurfer.xcodeproj`: un pacchetto nuovo sotto `Packages/` rende la pagina interessata senza modificare le fonti.
 
 ## Concetti collegati
 

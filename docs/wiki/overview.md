@@ -1,9 +1,13 @@
 ---
 type: overview
 title: iMAGE Surfer
-description: Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository e ambito della mappa
-status: reviewed
+description: Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository, con lo scheletro di prodotto senza funzioni accanto ai banchi dei cancelli, e ambito della mappa
+status: generated
 sources:
+    - path: App
+      role: implementation
+    - path: Packages
+      role: implementation
     - path: Spikes/01-scale-memory
       role: implementation
     - path: Spikes/04-crash-recovery
@@ -14,11 +18,6 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:60d7c9d907c7cb14ff4a6ed7c5f220fdf19a7e6ab4c14c08a98fa40391ed5a29
-    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
-    evidence_hash: sha256:be26b7e839bd18e33d2274cf8ebd82704154b0fbd4fb46785435623bfb460129
-    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # iMAGE Surfer
 
@@ -52,7 +51,13 @@ Dichiarati nel PRD, non verificabili su codice:
 
 ## Stack
 
-Lo stack è **prescritto dal PRD**, e il **codice di prodotto continua a non esistere**. Nel repository esistono però **quattro pacchetti Swift di verifica**, tutti pacchetti SwiftPM sotto `Spikes/`:
+Lo stack è **prescritto dal PRD**. Dalla spec US-005 esiste lo **scheletro del prodotto**, senza alcuna funzione di prodotto oltre a una finestra vuota con lo stato «Nessuna cartella aperta»:
+
+- `iMAGESurfer.xcodeproj`, con il target applicativo SwiftUI sotto `App/`;
+- sette pacchetti SPM locali sotto `Packages/` — `Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache` e `DesignSystem` — con il solo marcatore del modulo, salvo il componente `EmptyStateView` di `DesignSystem`, e una suite Swift Testing ciascuno;
+- il comando unico di build e test, il lint e una pipeline di integrazione continua su GitHub Actions (vedi [Sviluppo e operatività](/operations/development.md)).
+
+Nel repository esistono inoltre **quattro pacchetti Swift di verifica**, tutti pacchetti SwiftPM sotto `Spikes/`:
 
 - `Spikes/01-scale-memory/`, il **banco di misura del cancello tecnico n°1**: la libreria `BenchKit`, gli eseguibili `gen-dataset` e `bench` e la suite `BenchKitTests`;
 - `Spikes/02-fsevents-identity/`, il **banco del cancello tecnico n°2**: la libreria `ProbeKit`, l'eseguibile `fsbench` e la suite `ProbeKitTests`, senza dipendenze esterne e senza dipendenze dagli altri pacchetti (le parti riprese sono copiate, non importate);
@@ -61,13 +66,13 @@ Lo stack è **prescritto dal PRD**, e il **codice di prodotto continua a non esi
 
 Tutti e quattro sono **dichiaratamente usa-e-getta** e non anticipano la struttura di pacchetti prevista dal PRD. Nel primo, code, cache di anteprime e banda di ritenzione esistono nella forma minima che serve a misurarle; nel secondo, classi di volume, primitive di identità e registratore di eventi; nel terzo, macchina a stati, registro e classificatori; nel quarto, pacchetto XMP, protocollo di scrittura e scrittore simulato.
 
-La colonna «Stato nel repository» distingue questo **materiale di misura sotto `Spikes/`** dal codice di prodotto. Una riga cambia solo dove il cancello dimostra l'uso della tecnologia.
+La colonna «Stato nel repository» distingue il **materiale di misura sotto `Spikes/`** dallo scheletro di prodotto. Una riga cambia solo dove un cancello o il codice di prodotto dimostra l'uso della tecnologia.
 
 | Livello | Tecnologia prescritta | Stato nel repository |
 |---|---|---|
-| Linguaggio | Swift 6.x | presente nel solo materiale di misura: Swift 6.4.2 dei Command Line Tools, modalità di linguaggio Swift 6 a concorrenza stretta. Nessun codice di prodotto |
-| Piattaforma | macOS 15+, Apple Silicon | dichiarata dal banco (`platforms: .macOS(.v15)`), che ha misurato su Apple M1 Pro. Nessun target di prodotto |
-| Interfaccia | SwiftUI con ponte AppKit (`NSCollectionView`) per la griglia | `NSCollectionView` in una finestra AppKit usata come **strumentazione di misura** del banco, non come interfaccia. SwiftUI assente |
+| Linguaggio | Swift 6.x | prodotto in Swift 6 a concorrenza completa (`SWIFT_VERSION = 6.0`, `SWIFT_STRICT_CONCURRENCY = complete`, `swiftLanguageMode(.v6)` in ogni pacchetto), compilato con le diagnostiche promosse a errori. Il materiale di misura usa Swift 6.4.2 dei Command Line Tools, nella stessa modalità |
+| Piattaforma | macOS 15+, binario universale (Apple Silicon e Intel) | target con `MACOSX_DEPLOYMENT_TARGET = 15.0` e `ARCHS = $(ARCHS_STANDARD)`; build Release universale verificata con `lipo`; test in `x86_64` nativo nel job `intel` della CI. Le prestazioni su Intel **non sono misurate** (NFR-P13): i banchi hanno misurato solo su Apple M1 Pro. Decisione: [Binario universale, Apple Silicon come piattaforma di riferimento](/decisions/universal-binary-platform.md) |
+| Interfaccia | SwiftUI con ponte AppKit (`NSCollectionView`) per la griglia | `NSCollectionView` in una finestra AppKit usata come **strumentazione di misura** del banco, non come interfaccia. SwiftUI presente nella finestra dell'app (`WindowGroup` in `App/iMAGESurferApp.swift`, `EmptyStateView` di `DesignSystem`); `NSCollectionView` ancora assente nel prodotto |
 | Anteprime e immagini | QuickLook Thumbnailing, ImageIO, Core Image | QuickLook Thumbnailing e ImageIO usati dal banco come carichi di misura. Prima schermata su 3.000 immagini: p95 441,8 ms con la decodifica ridimensionata ImageIO e 1771,9 ms con Quick Look (`Spikes/01-scale-memory/RESULT.md`). Core Image assente |
 | Visione artificiale | Vision (feature print, volti, **landmark**; lo stato aperto/chiuso degli occhi è euristica dell'app, non API), Core ML | Vision usata dal banco come carico di misura (feature print più landmark dei volti), con un costo mediano da 1,74 a 4,33 MB per elemento. Core ML assente |
 | Osservazione filesystem | File System Events, eventi a granularità di file, identificatore d'evento persistito e legato al volume | File System Events usato dal banco del cancello n°2 come **strumento di misura**, su cinque classi di volume; l'esito per classe è in [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Nessun osservatore di prodotto |
@@ -75,13 +80,13 @@ La colonna «Stato nel repository» distingue questo **materiale di misura sotto
 | Coordinamento tra processi | `NSFileCoordinator` per gli accessi concorrenti al sidecar — **cooperativo**, non impositivo | `NSFileCoordinator` usato dal banco del cancello n°3 come **strumento di misura**, fra due processi (il banco e lo scrittore simulato `xmpwriter`), senza `NSFilePresenter`; l'esito è in [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md). Nessun sidecar di prodotto |
 | Isolamento di processo | XPC — **non usato nell'MVP**, registrato come innesto previsto per isolare la decodifica di dati non fidati (ADR-016) | assente |
 | Persistenza | SQLite tramite GRDB.swift 7.x, in **due file distinti** con impostazioni di durabilità diverse (cache derivata, stato durevole); sidecar XMP (schema Basic) per i giudizi | il sidecar XMP esiste solo come fixture e materiale di misura del banco del cancello n°3 (`Spikes/03-xmp-roundtrip/fixtures/` e le copie di lavoro non versionate). SQLite e GRDB restano assenti |
-| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sole suite dei quattro banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`, `XMPKitTests`). La matrice delle intrusioni sul sidecar esiste come sottocomando del banco del cancello n°3 (`xmpbench run-all`), eseguito a mano. La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest, integrazione continua e corpus di file malformati assenti |
+| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sette suite dei pacchetti di prodotto, eseguite in CI (`.github/workflows/ci.yml`), e nelle suite dei quattro banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`, `XMPKitTests`), eseguite a mano. La matrice delle intrusioni sul sidecar esiste come sottocomando del banco del cancello n°3 (`xmpbench run-all`), eseguito a mano. La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest e corpus di file malformati assenti; la CI esiste ma non comprende lunga durata, iniezione di arresti né corpus malformato |
 
 <!-- archetipo:wiki section=scope -->
 
 ## Ambito della mappa ed esclusioni
 
-**Ambito.** Questa mappa copre lo stato corrente del repository e l'intento di prodotto. Poiché l'ispezione non ha rilevato confini fisici né candidati di capacità, non esistono pagine di dominio: nessun dominio è stato creato per non trasformare affermazioni del PRD in osservazioni di codice.
+**Ambito.** Questa mappa copre lo stato corrente del repository e l'intento di prodotto. L'ispezione rileva quattro confini fisici, `App`, `Packages`, `Scripts` e `Spikes`, e nessun candidato di capacità. I pacchetti sotto `Packages/` portano il nome dei contesti del PRD ma non hanno comportamento, quindi non esistono pagine di dominio: nessun dominio è stato creato per non trasformare affermazioni del PRD in osservazioni di codice. La mappatura fisica è in [Mappa del codice](/engineering/code-map.md).
 
 **Stato dell'intento.** Il PRD 1.2 subordina la costruzione completa a quattro **cancelli tecnici**:
 
@@ -119,9 +124,9 @@ Con il cancello n°3 tutti e quattro i cancelli di Tappa 0 hanno un esito scritt
 
 **Esclusioni riportate dall'ispezione:** metadati del repository, directory di dipendenze e build, radice della Wiki configurata.
 
-**Aree non ispezionate:** l'inventario Git non era disponibile e l'ispezione ha usato la ricalibrazione da filesystem. Il progetto non è un repository Git al momento della compilazione.
+**Aree non ispezionate:** di `Packages` e `Spikes` l'ispezione legge solo un campione rappresentativo dei file.
 
-**Nota sull'ancoraggio delle evidenze.** Le pagine core citavano la radice del progetto (`.`) come sorgente tracciata perché la loro affermazione centrale era *non esiste ancora codice implementato*, e quell'affermazione sarebbe decaduta alla comparsa di codice in qualunque punto dell'albero. La condizione prevista si è verificata: esistono le directory sorgente reali `Spikes/01-scale-memory`, `Spikes/02-fsevents-identity`, `Spikes/03-xmp-roundtrip` e `Spikes/04-crash-recovery`. L'ancoraggio di questa pagina è quindi **ristretto** a quelle quattro directory, con ruolo di implementazione, e al PRD, con ruolo di intento. Quando comparirà il codice di prodotto, le sue directory si aggiungeranno come sorgenti.
+**Nota sull'ancoraggio delle evidenze.** Le pagine core citavano la radice del progetto (`.`) come sorgente tracciata perché la loro affermazione centrale era *non esiste ancora codice implementato*, e quell'affermazione sarebbe decaduta alla comparsa di codice in qualunque punto dell'albero. La condizione prevista si è verificata: esistono le directory sorgente reali `Spikes/01-scale-memory`, `Spikes/02-fsevents-identity`, `Spikes/03-xmp-roundtrip` e `Spikes/04-crash-recovery`. L'ancoraggio di questa pagina è quindi **ristretto** a quelle quattro directory, con ruolo di implementazione, e al PRD, con ruolo di intento. Comparso lo scheletro di prodotto con US-005, le sue directory, `App` e `Packages`, si sono aggiunte come sorgenti, come questa nota prevedeva.
 
 ## Concetti collegati
 

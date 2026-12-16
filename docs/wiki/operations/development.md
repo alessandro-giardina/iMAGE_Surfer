@@ -1,9 +1,21 @@
 ---
 type: operations
 title: Sviluppo e operatività
-description: Build, test, esecuzione e distribuzione previsti per iMAGE Surfer; esistono solo le toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/, nessuna toolchain di prodotto né integrazione continua
-status: reviewed
+description: Build, test, esecuzione e distribuzione di iMAGE Surfer; esiste la toolchain di prodotto - progetto Xcode sopra sette pacchetti SPM, comando unico Scripts/build-and-test.sh, Scripts/lint.sh e CI a tre job su GitHub Actions per il binario universale - accanto alle toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/
+status: generated
 sources:
+    - path: iMAGESurfer.xcodeproj
+      role: implementation
+    - path: Packages
+      role: implementation
+    - path: Scripts
+      role: implementation
+    - path: .github/workflows/ci.yml
+      role: implementation
+    - path: .swiftlint.yml
+      role: implementation
+    - path: .swift-format
+      role: implementation
     - path: Spikes/01-scale-memory
       role: implementation
     - path: Spikes/02-fsevents-identity
@@ -14,11 +26,6 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:cb5011c3ea4cf048bd6e8f5a80e86b8b5441ff20f51dc717a832a45b6eb8eda9
-    evidence_revision: 4a40a0704b3a7555dfe8327bf1145fa43b67fbfe
-    evidence_hash: sha256:be26b7e839bd18e33d2274cf8ebd82704154b0fbd4fb46785435623bfb460129
-    reviewed_at: "2026-12-02T22:33:01Z"
 ---
 # Sviluppo e operatività
 
@@ -26,7 +33,7 @@ review:
 
 ## Stato attuale
 
-Nel repository coesistono due situazioni distinte.
+Nel repository coesistono due toolchain distinte: quella del prodotto, descritta qui sotto e nella sezione sul build, e quella dei banchi dei cancelli.
 
 **Esiste una toolchain per il materiale dei cancelli.** Il banco di misura del cancello n°1 è un pacchetto SwiftPM, `Spikes/01-scale-memory/`, senza dipendenze esterne. Ha un comando di build, un comando di test e un banco da eseguire:
 
@@ -112,7 +119,14 @@ Spikes/03-xmp-roundtrip/.build/debug/xmpbench run-all --repetitions 20
   - nessuno strumento reale: Bridge, Lightroom, darktable e digiKam non si installano e non si aprono.
 - **Durata della misura completa**, da `RESULT.md` § *Configurazione*: 55,2 s, in un'unica esecuzione di `xmpbench run-all --repetitions 20 --unknown-trials 20 --grace-ms 200`, che esplicita i valori predefiniti del comando sopra. `PROCEDURE.md` stima circa un minuto.
 
-**Continua a non esistere alcuna toolchain per il prodotto.** Non c'è un progetto Xcode, non c'è un pacchetto sotto `Packages/`, non c'è alcuna automazione né pipeline di integrazione continua. Tutto ciò che segue sul prodotto è **prescritto dal PRD** e va verificato contro il repository quando la prima riga di codice di prodotto esisterà: [PRD di iMAGE Surfer](/references/prd.md).
+**Esiste la toolchain del prodotto, ancora senza funzioni di prodotto.** Dalla spec US-005 il repository contiene:
+
+- il progetto `iMAGESurfer.xcodeproj`, scritto a mano, con il target applicativo sottile sotto `App/` e lo schema condiviso `iMAGESurfer`;
+- sette pacchetti SPM locali sotto `Packages/`, ciascuno con una suite Swift Testing;
+- il comando unico di build e test `Scripts/build-and-test.sh` e il lint `Scripts/lint.sh`;
+- la pipeline `.github/workflows/ci.yml`, che copre **solo** lint, build dei pacchetti, test, build dell'app e build universale.
+
+L'app apre una finestra vuota, «Nessuna cartella aperta», e nient'altro. Il resto della pipeline del PRD (test di interfaccia, lunga durata, iniezione di arresti, corpus malformato, firma e `.dmg`) e tutto ciò che segue sul prodotto oltre allo scheletro restano **prescritti dal PRD**, da verificare quando esisteranno: [PRD di iMAGE Surfer](/references/prd.md).
 
 **Precedenza dichiarata dal PRD.** La costruzione completa è subordinata a quattro **cancelli tecnici** (Tappa 0), che vivranno sotto `Spikes/` insieme al proprio dataset, alla procedura di generazione e all'esito scritto:
 
@@ -141,24 +155,48 @@ Anche il materiale del cancello 3 è versionato: le fixture in `Spikes/03-xmp-ro
 
 <!-- archetipo:wiki section=build -->
 
-## Build previsto
+## Build
 
-- Progetto Xcode con target applicativo sottile sopra pacchetti SPM locali; SPM risolve le dipendenze dei pacchetti locali e l'unica dipendenza esterna prevista a tempo di esecuzione (GRDB.swift).
-- `xcodebuild` come strumento di build da riga di comando **per il target applicativo del prodotto**, che non esiste ancora.
-- **Vincolo scoperto dall'ambiente.** Sulla macchina di sviluppo è attiva solo l'istanza Command Line Tools e `xcodebuild` non è disponibile. Il materiale del cancello n°1 si costruisce quindi con **SwiftPM senza Xcode** (Swift 6.4.2, modalità di linguaggio Swift 6). Con i soli Command Line Tools:
-  - `swift test` richiede il percorso esplicito del plugin delle macro di Swift Testing, che `Package.swift` del banco aggiunge da sé;
-  - il linker stampa avvisi `search path ... not found` innocui.
+**Prerequisiti.** macOS 15 o successivo, **Xcode 16 o successivo selezionato** con `xcode-select` (non bastano i Command Line Tools: `xcodebuild` e Swift Testing senza `unsafeFlags` richiedono Xcode), SwiftLint installato con `brew install swiftlint`. `swift-format` è quello della toolchain di Xcode (`swift format`). Nessuna variabile d'ambiente, nessun servizio da avviare.
 
-  Il target applicativo del prodotto richiederà comunque Xcode.
-- Requisiti dell'ambiente: macOS 15 o successivo su Apple Silicon, Xcode 16 o successivo con Swift 6 in modalità di concorrenza stretta.
-- `swift-format` e SwiftLint per lo stile, come prescritto dal PRD. Oggi SwiftLint **non è installato**, e lo stile del codice esistente è garantito da `swift format lint --strict`, il `swift-format` incluso nella toolchain.
-- `coremltools` (Python) richiesto **solo** in fase di conversione del modello estetico, mai a tempo di esecuzione.
+Dalla radice del repository:
+
+```sh
+Scripts/build-and-test.sh                 # comando unico: tutte le fasi, nell'ordine
+Scripts/build-and-test.sh packages-build  # guardia delle dipendenze, poi build di ogni pacchetto
+Scripts/build-and-test.sh packages-test   # test Swift Testing di ogni pacchetto
+Scripts/build-and-test.sh app-build       # build Debug dell'app, architettura attiva
+Scripts/build-and-test.sh app-universal   # build Release universale arm64 + x86_64, verificata con lipo
+Scripts/lint.sh                           # swift-format in modalità lint e SwiftLint
+```
+
+- **Comando unico.** `Scripts/build-and-test.sh` senza argomenti (fase `all`) esegue `packages-build`, `packages-test`, `app-build` e `app-universal` in quest'ordine, ed esce con 0 solo se tutte riescono. Funziona da qualsiasi directory e scopre i pacchetti da `Packages/*/Package.swift`, quindi un pacchetto nuovo non richiede di modificarlo. Un argomento sconosciuto stampa l'uso ed esce con 2.
+- **App prodotta.** Debug in `build/DerivedData/Build/Products/Debug/iMAGE Surfer.app`; Release universale in `build/DerivedData/Build/Products/Release/iMAGE Surfer.app`. `build/` non è versionata.
+- **Diagnostiche come errori.** I pacchetti si compilano con `-Xswiftc -warnings-as-errors` nella fase `packages-build`; il target applicativo dichiara `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` nelle proprie impostazioni: qualsiasi diagnostica, di concorrenza o no, rompe la build. L'impostazione **non** si passa a `xcodebuild` da riga di comando: Xcode 16 la applicherebbe anche ai target dei pacchetti, che compila con `-suppress-warnings`, e fallirebbe con «Conflicting options '-warnings-as-errors' and '-suppress-warnings'». Il progetto dichiara `SWIFT_VERSION = 6.0` e `SWIFT_STRICT_CONCURRENCY = complete`, ogni manifest `swiftLanguageMode(.v6)` su target e test.
+- **Guardia delle dipendenze (NFR-S8).** La fase `packages-build` comincia leggendo il manifest valutato di ogni pacchetto (`swift package dump-package`), non il suo testo, e rifiuta con uscita 1, nominando pacchetto e dipendenza: ogni dipendenza remota diversa da `https://github.com/groue/GRDB.swift`, ogni dipendenza da registro e ogni dipendenza locale che non sia un pacchetto fratello sotto `Packages/`. Nel progetto Xcode rifiuta ogni riferimento remoto diverso da GRDB.swift e ogni riferimento locale fuori da `Packages/`. Un manifest che non compila fa fallire la guardia. Nessun pacchetto dipende dal target applicativo.
+- **Errori di `xcodebuild` in CI.** Quando una build dell'app fallisce in GitHub Actions, lo script ripete le righe `error:` come annotazioni `::error::`, visibili nella pagina dell'esecuzione e leggibili dall'API pubblica senza aprire il log.
+- **Architetture.** Il prodotto è un **binario universale** con macOS 15 come sistema minimo: il progetto dichiara `ARCHS = $(ARCHS_STANDARD)` e `MACOSX_DEPLOYMENT_TARGET = 15.0`, con `ONLY_ACTIVE_ARCH = YES` solo in Debug. La fase `app-universal` esce con 1 se `lipo -archs` sull'eseguibile Release non riporta sia `arm64` sia `x86_64`. Apple Silicon è la piattaforma di riferimento; le API successive a macOS 15 si usano solo dietro `if #available` con un'alternativa funzionante, e `#if arch` solo dove il motivo è l'architettura. Dettaglio e motivazioni in [Binario universale, Apple Silicon come piattaforma di riferimento](/decisions/universal-binary-platform.md).
+- **Controllo preliminare in `x86_64` sotto Rosetta.** Dalla directory di un pacchetto:
+
+  ```sh
+  cd Packages/<Nome> && xcodebuild test -scheme <Nome> -destination 'platform=macOS,arch=x86_64'
+  ```
+
+  Con Xcode 27.3 `swift test --arch x86_64` compila ma non esegue i test, perché l'eseguibile di supporto di Swift Testing è solo `arm64`; `xcodebuild` con la destinazione `x86_64` li esegue sotto Rosetta. È un controllo rapido degli errori di compilazione e di esecuzione in `x86_64`, **non** la prova su hardware Intel, che spetta al job `intel` della CI e alla revisione sul Mac Intel del progetto.
+- **Mac Intel del progetto.** Serve per la revisione su hardware Intel (macOS 15 o successivo): si copia l'app Release universale e la si avvia. L'app è firmata ad hoc (`CODE_SIGN_IDENTITY = "-"`): se arriva con l'attributo di quarantena, per esempio via AirDrop, Gatekeeper la blocca, e lo si toglie con `xattr -dr com.apple.quarantine "iMAGE Surfer.app"`.
+- **Lint.** `Scripts/lint.sh` esegue `swift format lint --strict --configuration .swift-format` su ogni `*.swift` di `App/` e `Packages/` e poi `swiftlint lint --strict --config .swiftlint.yml`; li esegue entrambi anche se il primo fallisce, esce con 1 se almeno uno segnala una violazione (stampando `percorso:riga:colonna`) e con 2 se SwiftLint manca. Configurazione: rientro di 2 spazi e righe entro 100 colonne; la regola `trailing_comma` di SwiftLint è disattivata perché in conflitto con `swift-format`. `Spikes/` resta fuori dal lint.
+- **Progetto scritto a mano.** `iMAGESurfer.xcodeproj` usa il formato di Xcode 16 (`objectVersion = 77`) con `App/` come cartella sincronizzata: un file nuovo sotto `App/` non richiede modifiche al progetto. I pacchetti sono collegati come riferimenti locali.
+- **Firma.** Firma ad hoc, senza team, senza hardened runtime e senza sandbox (`App/iMAGESurfer.entitlements` è vuoto): firma, notarizzazione e `.dmg` sono fuori dalla Tappa 1.
+- **Banchi dei cancelli.** Si costruiscono ancora con i soli Command Line Tools, come descritto nella sezione sullo stato: il loro manifest aggiunge da sé il percorso del plugin delle macro di Swift Testing, e il linker stampa avvisi `search path ... not found` innocui. I pacchetti di prodotto non copiano quel blocco.
+- **Previsto dal PRD, non ancora presente.** GRDB.swift, l'unica dipendenza esterna ammessa a tempo di esecuzione, entrerà con il primo archivio SQLite; `coremltools` (Python) servirà **solo** per convertire il modello estetico, mai a tempo di esecuzione.
 
 <!-- archetipo:wiki section=test -->
 
 ## Test previsti
 
-**Stato reale.** Le suite reali del repository sono quattro, una per banco, e tutte si eseguono a mano.
+**Stato reale.** Le suite del prodotto sono sette, una per pacchetto: `CatalogTests`, `MetadataTests`, `ThumbnailsTests`, `WorkTests`, `AccessTests`, `DerivedCacheTests` e `DesignSystemTests`. Sono suite Swift Testing che provano il collegamento di ogni modulo e, in `DesignSystem`, le proprietà di `EmptyStateView`; si eseguono con `Scripts/build-and-test.sh packages-test`, in locale e in CI. Il target applicativo non ha test automatici: XCUITest entra con la prima spec di navigazione da tastiera.
+
+Le suite dei banchi sono quattro, una per banco, e tutte si eseguono a mano.
 
 `BenchKitTests`, sotto `Spikes/01-scale-memory`, si esegue con `swift test --package-path Spikes/01-scale-memory`. Copre tre ambiti:
 
@@ -189,7 +227,7 @@ Anche il materiale del cancello 3 è versionato: le fixture in `Spikes/03-xmp-ro
 - l'integrazione sui due binari reali, `xmpbench` e `xmpwriter`, eseguiti come processi figli;
 - la tracciabilità di `RESULT.md` verso la misura versionata in `measurements/`, in entrambe le direzioni, con l'esito su ADR-013 ricalcolato.
 
-Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la sessione di lunga durata del cancello (`bench scroll-memory --long-session 60`) si esegue a mano, e la pipeline resta da costruire. Ciò che segue è la strategia prescritta per il prodotto.
+La pipeline di CI esiste ma copre solo lint, build, test dei pacchetti e build dell'app (vedi la sezione sulla distribuzione). XCUITest, **test di lunga durata**, iniezione di arresti e corpus malformato **non sono stati introdotti**: la sessione di lunga durata del cancello (`bench scroll-memory --long-session 60`) si esegue a mano. Ciò che segue è la strategia prescritta per il prodotto.
 
 - Swift Testing per unità e integrazione, con ogni pacchetto SPM testabile senza avviare l'interfaccia.
 - XCUITest sui percorsi critici di navigazione da tastiera, che il PRD identifica come contratto d'uso primario e quindi come superficie da coprire con test di interfaccia.
@@ -242,17 +280,30 @@ Il **test di lunga durata previsto in CI dal PRD non è stato introdotto**: la s
 
 <!-- archetipo:wiki section=deployment -->
 
-## Distribuzione prevista
+## Distribuzione e integrazione continua
 
-- CI su runner macOS di GitHub Actions: lint, build dei pacchetti, test unitari, build dell'applicazione, test di interfaccia sui percorsi a tastiera; su ramo principale e prima di ogni rilascio anche i test di lunga durata; su tag di versione build Release con hardened runtime, firma, notarizzazione e pubblicazione del `.dmg`.
-- Distribuzione **manuale** come `.dmg` notarizzato. Nessun canale di aggiornamento automatico previsto nella prima versione.
+**Pipeline esistente.** `.github/workflows/ci.yml` gira su GitHub Actions a ogni `push`, con tre job indipendenti che richiamano gli stessi script usati in locale:
+
+| Job | Runner | Passi |
+|---|---|---|
+| `latest` | `xcode-27`, Apple Silicon, Xcode più recente | `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale` |
+| `minimum` | `macos-15`, Xcode 16, la versione minima dichiarata | `Toolchain`, `Build dei pacchetti`, `Test`, `Build dell'app` |
+| `intel` | `macos-15-intel`, hardware Intel, `x86_64` nativo | `Toolchain`, `Build dei pacchetti`, `Test`, `Build dell'app` |
+
+- Nessun job seleziona una versione esatta di Xcode: ciascuno usa l'Xcode predefinito dell'immagine. Il passo `Toolchain` stampa versione di Xcode, di Swift e architettura, e **fallisce** se la versione principale di Xcode (27 in `latest`, 16 in `minimum` e `intel`) o l'architettura (`arm64`, `arm64`, `x86_64`) non è quella attesa, così un cambio dell'immagine non lascia verde un job che non prova più ciò che dichiara. Il passo `Installa SwiftLint` stampa la versione installata, che non è fissata.
+- Il lint gira solo in `latest`, perché lo stile lo fissa lo `swift-format` dell'Xcode più recente, il più vicino a quello locale. L'unica azione esterna è `actions/checkout@v4`; nessuna cache.
+- `macos-15-intel` è l'**ultimo runner Intel** di GitHub, con un ritiro annunciato per il 2027. Il piano di continuità del PRD (ADR-017) è un runner ospitato sul Mac Intel del progetto, **non ancora configurato**.
+
+**Prescritto dal PRD, non ancora presente.** Test di interfaccia sui percorsi a tastiera; su ramo principale e prima di ogni rilascio i test di lunga durata; a ogni push iniezione di arresti e corpus malformato; su tag di versione build Release con hardened runtime, firma, notarizzazione e pubblicazione del `.dmg` (`Scripts/build-dmg.sh`).
+
+- Distribuzione **manuale** come `.dmg` notarizzato, un solo binario universale. Nessun canale di aggiornamento automatico previsto nella prima versione.
 - Infrastruttura di destinazione: il Mac dell'utente. Nessuna infrastruttura server, nessun servizio remoto, nessuna telemetria.
-- Il repository è oggi sotto controllo di versione Git, ma non contiene ancora né la pipeline descritta né codice applicativo: entrambe restano prescrizioni del PRD da verificare quando esisteranno.
 
 ## Concetti collegati
 
 - [Panoramica](/overview.md)
 - [Mappa del codice](/engineering/code-map.md)
+- [Binario universale, Apple Silicon come piattaforma di riferimento](/decisions/universal-binary-platform.md) — ADR-017, la decisione sulle architetture
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — la decisione chiusa dal cancello n°1
 - [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md) e [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md) — le decisioni chiuse dal cancello n°2
 - [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) — la decisione chiusa dal cancello n°3
