@@ -1,0 +1,979 @@
+schema: archetipo/plan/v2
+spec_code: US-005
+body: |-
+  # US-005: Scheletro del progetto - app Xcode sottile su pacchetti SPM, Swift 6, lint e integrazione continua — Piano di implementazione
+
+  **Generato da:** ARchetipo Planning Team
+  **Data:** 2026-12-03 — **Revisione:** 2026-12-16 (binario universale, ADR-017, PRD 1.7)
+
+  ---
+
+  ## Spec
+
+  **Epica:** EP-002 — Tappa 1 - Il triage a tastiera in piedi da solo
+  **Priorità:** HIGH | **Punti:** 5
+
+  **Storia utente**
+  Come sviluppatore di iMAGE Surfer, voglio un target applicativo Xcode sottile sopra pacchetti SPM locali, compilato in Swift 6 con concorrenza stretta come binario universale Apple Silicon e Intel, e verificato a ogni push da una pipeline di integrazione continua, così che ogni specifica della Tappa 1 si innesti nella struttura già decisa dal PRD e trovi lint, build e test già verdi su entrambe le architetture.
+
+  **Criteri di accettazione:** AC-1 … AC-8 come da spec:
+  - struttura `iMAGESurfer.xcodeproj` + `App/` + sette pacchetti testati;
+  - Swift 6 a concorrenza completa, senza diagnostiche;
+  - un solo comando documentato in `operations/development`;
+  - `Scripts/lint.sh` con `swift-format` e SwiftLint;
+  - `.github/workflows/ci.yml` verde in **tre job**: Xcode più recente, Xcode 16, runner Intel;
+  - finestra «iMAGE Surfer» con «Nessuna cartella aperta», senza richieste di permesso, su Apple Silicon e su Intel;
+  - nessuna dipendenza esterna oltre NFR-S8;
+  - **build Release universale** `x86_64` + `arm64`, con macOS 15 come sistema minimo (AC-8).
+
+  **Revisione del 2026-12-16.** Con la revisione 1.7 del PRD l'utente ha deciso il supporto dei Mac Intel con un binario universale (ADR-017, NFR-P13). La spec ha guadagnato AC-8 e i tre job di AC-5 e AC-6. Questo piano sostituisce quello del 2026-12-03, in cui nessun task era ancora iniziato.
+
+  ---
+
+  ## Soluzione tecnica
+
+  Il progetto nasce con la struttura del PRD (§ Project Structure), limitata a ciò che la Tappa 1 usa. Ogni scelta tiene il target applicativo **sottile**: l'app contiene solo il ciclo di vita e la finestra, tutto il resto vive in pacchetti SPM locali testabili senza interfaccia.
+
+  - **Sette pacchetti SPM locali indipendenti** sotto `Packages/`: `Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache`, `DesignSystem`. Ognuno ha un proprio `Package.swift` (`// swift-tools-version: 6.0`, `platforms: [.macOS(.v15)]`, un prodotto libreria omonimo, `swiftSettings: [.swiftLanguageMode(.v6)]` su target e test), un sorgente `Sources/<Nome>/<Nome>.swift` con il marcatore `public enum <Nome>Module { public static let name = "<Nome>" }` e una suite Swift Testing `Tests/<Nome>Tests/<Nome>Tests.swift`. Nessuna dipendenza fra i pacchetti per ora, nessuna dipendenza esterna. `swift-tools-version: 6.0` resta compatibile con lo Swift 6.0 di Xcode 16 sul runner. Il blocco del manifest dei banchi sotto `Spikes/` per i soli Command Line Tools **non** si copia: il prodotto richiede Xcode.
+  - **`DesignSystem` ospita il primo componente condiviso**, `EmptyStateView` (SwiftUI, `public struct`, `title` e `systemImage`, corpo `ContentUnavailableView(title, systemImage: systemImage)`), così l'app non definisce componenti visivi propri.
+  - **Target applicativo `iMAGESurfer`** sotto `App/`: `App/iMAGESurferApp.swift` (`@main struct iMAGESurferApp: App` con `WindowGroup("iMAGE Surfer") { RootView() }`), `App/RootView.swift` (`EmptyStateView(title: "Nessuna cartella aperta", systemImage: "folder")`, con dimensione minima `frame(minWidth: 640, minHeight: 400)`), `App/iMAGESurfer.entitlements` (dizionario vuoto: niente sandbox, come prescrive il PRD). Nessuna API protetta, nessun accesso al filesystem, nessuna chiave `NS*UsageDescription`: è ciò che rende AC-6 vero per costruzione.
+  - **`iMAGESurfer.xcodeproj` scritto a mano nel formato di Xcode 16** (`objectVersion = 77`): `App/` come `PBXFileSystemSynchronizedRootGroup` (i file aggiunti in seguito sotto `App/` non richiedono modifiche al progetto), i sette pacchetti come `XCLocalSwiftPackageReference` collegati al target con `XCSwiftPackageProductDependency`, Info.plist generato (`GENERATE_INFOPLIST_FILE = YES`), firma ad hoc (`CODE_SIGN_IDENTITY = "-"`, `CODE_SIGN_STYLE = Manual`, nessun team) valida in locale e sul runner, `SWIFT_VERSION = 6.0`, `SWIFT_STRICT_CONCURRENCY = complete`, `MACOSX_DEPLOYMENT_TARGET = 15.0`, `ARCHS = "$(ARCHS_STANDARD)"` (cioè `arm64 x86_64`) con `ONLY_ACTIVE_ARCH = YES` solo in Debug, `ENABLE_HARDENED_RUNTIME = NO` (firma e notarizzazione sono fuori dalla Tappa 1). Schema condiviso `iMAGESurfer.xcscheme` in `xcshareddata`, perché `xcodebuild -scheme` sul runner non dipenda dagli schemi generati automaticamente.
+  - **Un solo comando per build e test (AC-3):** `Scripts/build-and-test.sh`, con fasi `packages-build`, `packages-test`, `app-build`, `app-universal` e `all` (predefinita, le esegue tutte in quest'ordine). `app-universal` compila l'app in Release con `ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO` ed esce con 1 se `lipo -archs` sull'eseguibile non riporta entrambe le architetture (AC-8). Scopre i pacchetti da `Packages/*/Package.swift`, così le spec successive non devono toccare lo script. Compila i pacchetti con `swift build/test --package-path … -Xswiftc -warnings-as-errors` e l'app con `xcodebuild … SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`: **AC-2 è imposto dalla build**, perché qualsiasi diagnostica, di concorrenza o no, la rompe. La fase `packages-build` comincia con la guardia delle dipendenze (AC-7): fallisce se un `Package.swift` dichiara un `.package(url:` diverso da `https://github.com/groue/GRDB.swift` o un `.package(path:` che non sia `../<Pacchetto>`.
+  - **Lint (AC-4):** `Scripts/lint.sh` esegue `swift format lint --strict --configuration .swift-format` su ogni `*.swift` sotto `App/` e `Packages/` (escluse le `.build/`), poi `swiftlint lint --strict --quiet --config .swiftlint.yml`. Esegue entrambi anche se il primo fallisce, ed esce con 1 se almeno uno ha fallito (con 2 se manca `swiftlint`). Entrambi gli strumenti stampano `percorso:riga:colonna`, che soddisfa il requisito di «nominare il file». Configurazione: `.swift-format` (rientro di 2 spazi, `lineLength` 100, come i banchi esistenti) e `.swiftlint.yml` (`included: [App, Packages]`, `excluded: [Packages/*/.build]`, `trailing_comma` disattivato perché in conflitto con `swift-format`, `line_length: 100`). `Spikes/` resta fuori dal lint.
+  - **Binario universale (AC-8, ADR-017).** Nessun ramo di codice per architettura: lo scheletro non usa API successive a macOS 15, quindi non serve ancora alcun `if #available`. Il binario universale è un'impostazione del progetto, verificata con `lipo`. In locale i pacchetti si provano anche in `x86_64` sotto Rosetta (`swift test --arch x86_64`): è un controllo preliminare rapido, non la prova su hardware Intel, che spetta al job Intel della CI e alla revisione sul Mac Intel dell'utente.
+  - **CI (AC-5):** `.github/workflows/ci.yml`, `on: push`, tre job indipendenti. Ogni passo richiama gli stessi script usati in locale:
+    - `latest` (`runs-on: xcode-27`): sequenza completa, con i passi `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale`. È il solo job con il lint, perché lo stile lo fissa lo `swift-format` dell'Xcode in uso in locale.
+    - `minimum` (`runs-on: macos-15`, Xcode 16): `Toolchain`, `Build dei pacchetti`, `Test`, `Build dell'app`. Prova la versione minima dichiarata.
+    - `intel` (`runs-on: macos-15-intel`): gli stessi passi di `minimum`, in `x86_64` nativo su hardware Intel.
+
+    Nessun job ha un `xcode-select` verso una versione esatta, perché le immagini rimuovono le versioni vecchie: si usa l'Xcode predefinito dell'immagine e il passo `Toolchain` lo stampa. L'unica azione esterna è `actions/checkout@v4`. XCUITest, iniezione di arresti, corpus malformato e lunga durata restano fuori, come dice la spec.
+
+  ### Decisioni architetturali
+
+  **ADR-017 — binario universale, Apple Silicon come piattaforma di riferimento, funzioni condizionate dalla disponibilità.** Supera la soglia: fissa la topologia di distribuzione (un binario, due architetture) e una politica trasversale per tutte le spec successive (`if #available` con alternativa obbligatoria, niente `#if arch` per decidere funzioni).
+  - *Contesto:* il PRD 1.6 prevedeva solo Apple Silicon; l'utente vuole servire anche i Mac Intel, che si fermano a macOS 26, senza rinunciare alle API recenti su Apple Silicon.
+  - *Scelta:* binario universale con macOS 15 come sistema minimo, decisa dall'utente il 2026-12-16 e registrata nel PRD 1.7.
+  - *Alternative valutate:*
+    - solo Apple Silicon (PRD 1.6): esclude un pubblico ancora in uso;
+    - due binari separati: due distribuzioni da firmare e notarizzare;
+    - fermarsi alle API di macOS 26: rinuncia a ciò che arriva dopo su Apple Silicon.
+  - *Compromessi:* le alternative alle API recenti girano davvero solo sui Mac che non hanno quelle API, quindi vanno provate. La copertura Intel in CI dipende da `macos-15-intel`, ritirato nel 2027. Su Intel le prestazioni non sono misurate (NFR-P13).
+  - *Verifica:* AC-8 (`lipo`), job `intel` e job `minimum` della CI, avvio sul Mac Intel in revisione.
+
+  La decisione è registrata nella pagina nuova `decisions/universal-binary-platform` (TASK-11). Le altre scelte di questa spec restano sotto la soglia:
+
+  - **File di progetto scritto a mano** invece che generato da XcodeGen o Tuist. Le alternative sono praticabili, ma aggiungerebbero uno strumento al flusso di build. Con le cartelle sincronizzate di Xcode 16, poi, il file di progetto non cresce con i sorgenti. La scelta è locale e reversibile, e non tocca modello dati, sicurezza, confini di integrazione o semantica di guasto.
+  - **SwiftLint da Homebrew** (decisione dell'utente in pianificazione) invece che come plugin SPM. È uno strumento di sviluppo e non entra nei manifest, quindi NFR-S8, che riguarda le dipendenze a tempo di esecuzione, resta intatto, e AC-7 è verificabile meccanicamente.
+  - **Struttura dei pacchetti**: è già decisa dal PRD (§ Project Structure, ADR esistenti); qui si segue soltanto il modello stabilito.
+
+  ### Rischi e note
+
+  - **Toolchain diverse.** In locale c'è Xcode 27.3. Il job `latest` usa l'Xcode 27 predefinito dell'immagine (27.0 o successivo, secondo il README di `actions/runner-images`), i job `minimum` e `intel` usano Xcode 16. Il lint gira solo in `latest`, il più vicino al locale; build e test devono passare con entrambe le versioni. Il gate accetta solo i tre job verdi sul commit HEAD.
+  - **Etichette dei runner.** `xcode-27` (immagine Xcode 27, solo Apple Silicon, disponibile dal 15 ottobre 2026) e `macos-15-intel` (l'ultimo runner Intel, con ritiro annunciato per il 2027) vengono dalla documentazione di GitHub, non da un'esecuzione. Se un'etichetta non viene accettata, l'esecuzione resta in coda o fallisce subito: TASK-06 lo rileva e lo riporta all'utente invece di sostituire il runner di sua iniziativa.
+  - **Rosetta non è Intel.** `swift test --arch x86_64` in locale gira sotto emulazione: serve a trovare presto gli errori di compilazione `x86_64`, non a provare il comportamento su hardware Intel.
+  - **Prerequisito dell'ambiente — soddisfatto il 2026-12-16.** Xcode 27.3 è installato e selezionato (`/Applications/Xcode.app/Contents/Developer`), SwiftLint 0.65.1 è installato da Homebrew, e una prova in una directory temporanea ha eseguito Swift Testing, `swift format lint` e `swiftlint lint` con esito corretto.
+  - **Revisione su Intel.** AC-6 su Intel richiede di copiare l'app sul Mac Intel dell'utente, che deve avere macOS 15 o successivo. L'app è firmata ad hoc: se arriva con l'attributo di quarantena (per esempio via AirDrop), Gatekeeper la blocca, e va tolto con `xattr -dr com.apple.quarantine "iMAGE Surfer.app"`. Una copia da disco esterno o da rete locale di solito non lo aggiunge.
+  - **Push.** Il push su `origin/main` (si committa direttamente su `main`) è un'azione esterna e richiede la conferma esplicita dell'utente nel momento in cui serve.
+  - **Ipotesi registrata:** identificatore del bundle `io.github.alessandro-giardina.iMAGESurfer`, ricavato dal remoto GitHub; versione `0.1.0` (build 1).
+
+  ---
+
+  ## Baseline
+
+  Misurata il 2026-12-03 in `/Users/gia/iMAGE_Surfer` (commit `f0c0ed4`), macOS 27.2.1, Apple Silicon; righe dell'ambiente e della Wiki aggiornate il 2026-12-16, dopo l'installazione di Xcode e la revisione 1.7 del PRD.
+
+  | Controllo | Esito prima dell'implementazione | Conseguenza per il piano |
+  |---|---|---|
+  | `xcode-select -p` / `xcodebuild -version` | 2026-12-03: solo Command Line Tools. **2026-12-16:** `/Applications/Xcode.app/Contents/Developer`, Xcode 27.3 (27C47) | Prerequisito soddisfatto: nessun Blocker d'ambiente sui task |
+  | `swift --version` | Swift 6.4.4 (Xcode 27.3) | Si registra la versione in TASK-01 |
+  | `swift format --version` | 6.4.4 | In CI: lo `swift-format` dell'Xcode 27 del job `latest` |
+  | `swiftlint version` | 0.65.1 (Homebrew, installato il 2026-12-16) | Prerequisito soddisfatto |
+  | Pacchetto di prova con Swift Testing, `swift test -Xswiftc -warnings-as-errors` | 1 test passato, senza il blocco CLT dei banchi | Il manifest del piano funziona con Xcode 27.3 |
+  | `xcrun swiftc -target x86_64-apple-macos15.0` + `lipo -create` su un programma di prova | binario `x86_64 arm64`; gira nativo e, con `arch -x86_64`, sotto Rosetta (attiva) | Xcode 27.3 compila ancora per Intel con macOS 15 come minimo; il controllo locale `--arch x86_64` è praticabile |
+  | `ls App Packages Scripts .github iMAGESurfer.xcodeproj` | nessuno esiste | Nessuna suite o diagnostica preesistente sui file da creare: ogni controllo nuovo deve uscire verde |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` | `ok: true`; warning `WIKI_EVIDENCE_CHANGED` su `architecture/context-map`, `engineering/code-map`, `operations/development` e `overview`, che citano `docs/PRD.md`, cambiato con la 1.7 | Dopo l'implementazione: `ok: true` e nessun errore di copertura con `--profile bootstrap`; i quattro warning spariscono con i reset dei rispettivi task |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` | 5 `reviewed` (le pagine di decisione), 4 `evidence-changed` (le quattro sopra), `references/prd` `generated` (rigenerata alla 1.7 nella revisione del PRD, da approvare insieme a quella) | Le quattro pagine da aggiornare e la nuova pagina di decisione devono finire `generated`. `references/prd` non è un compito di questa spec |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer inspect` | un solo confine, `Spikes` (153 file), nessun candidato di capacità | Dopo l'implementazione compariranno i nuovi confini (`App`, `Packages` o i singoli pacchetti), da rappresentare tutti nella `coverage` di `engineering/code-map` |
+  | `Spikes/*` | non toccati dal piano | Nessuna regressione possibile; `Spikes/` resta fuori dal lint e dalla CI |
+
+  ---
+
+  ## Mappa delle evidenze di accettazione
+
+  | Criterio | Stato di partenza / fixture | Livello di test | Oracolo osservabile | Task che la produce |
+  |---|---|---|---|---|
+  | AC-1 | clone pulito | strutturale + unità (Swift Testing) | `xcodebuild -list -project iMAGESurfer.xcodeproj` elenca il target e lo schema `iMAGESurfer`; esistono `App/` e i sette `Packages/<Nome>/Package.swift`; `swift test --package-path Packages/<Nome>` riporta per ciascuno almeno un test passato e zero fallimenti | TASK-01, TASK-02, TASK-05 |
+  | AC-2 | build pulita (`rm -rf build Packages/*/.build`) | build | `Scripts/build-and-test.sh` esce con 0 compilando con `-warnings-as-errors` / `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES`; `grep -E 'SWIFT_VERSION = 6.0|SWIFT_STRICT_CONCURRENCY = complete'` sul progetto e `swiftLanguageMode(.v6)` in ogni manifest | TASK-01, TASK-02, TASK-03, TASK-05 |
+  | AC-3 | clone pulito con Xcode 16+ | integrazione da riga di comando | `git clone` in una directory temporanea, poi `Scripts/build-and-test.sh`: codice di uscita 0, una riga di riepilogo dei test per ognuno dei sette pacchetti e `** BUILD SUCCEEDED **` o uscita silenziosa a 0 di `xcodebuild -quiet`; il comando compare nella pagina `operations/development` | TASK-03, TASK-07, TASK-13 |
+  | AC-4 | albero pulito; poi `Packages/Catalog/Sources/Catalog/LintProbe.swift` con `let probe = 1;` | controllo negativo da riga di comando | `Scripts/lint.sh` esce con 0 sull'albero pulito; con la sonda esce con valore diverso da 0 e stampa `Packages/Catalog/Sources/Catalog/LintProbe.swift`; tolta la sonda torna a 0 | TASK-04, TASK-05 |
+  | AC-5 | commit HEAD pushato su `origin/main` | pipeline remota | l'API GitHub `actions/runs?head_sha=<HEAD>` riporta `conclusion: success`. Fra i job dell'esecuzione: `latest` ha `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app` e `Build universale` tutti `success`, in quest'ordine; `minimum` e `intel` hanno `Build dei pacchetti`, `Test` e `Build dell'app` tutti `success`; il passo `Toolchain` stampa Xcode 27.x in `latest` e Xcode 16.x negli altri due | TASK-06, TASK-13 |
+  | AC-6 | app Debug in `build/DerivedData/Build/Products/Debug/iMAGE Surfer.app`; app Release universale per il Mac Intel | strutturale + avvio + osservazione manuale | `plutil -p …/Info.plist` non contiene alcuna chiave `UsageDescription` e ha `CFBundleName` = `iMAGE Surfer`; `open` dell'app lascia vivo il processo `iMAGE Surfer` (`pgrep -x`), anche sotto Rosetta con `arch -x86_64` sull'eseguibile Release; in revisione, su Apple Silicon e sul Mac Intel con macOS 15+, la finestra si intitola «iMAGE Surfer», mostra «Nessuna cartella aperta» e nessun dialogo di permesso | TASK-02, TASK-05, TASK-13 |
+  | AC-7 | manifest dei pacchetti | guardia nello script + strutturale | la guardia di `Scripts/build-and-test.sh packages-build` esce con 0 sui manifest reali e con 1 su un manifest di prova con `.package(url: "https://github.com/apple/swift-algorithms", from: "1.0.0")`; nessun manifest fa riferimento a `App/` | TASK-03, TASK-05 |
+  | AC-8 | build pulita | build + strutturale | `Scripts/build-and-test.sh app-universal` esce con 0 e stampa `x86_64 arm64` da `lipo -archs` su `build/DerivedData/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer`; `vtool -show-build` (o `otool -l`, `LC_BUILD_VERSION`) riporta `minos 15.0` per entrambe le architetture; in CI il passo `Build universale` di `latest` è `success` | TASK-02, TASK-03, TASK-05, TASK-06, TASK-13 |
+
+  ---
+
+  ## Strategia di test
+
+  Ogni pacchetto si prova con Swift Testing senza avviare l'interfaccia, come prescrive il PRD. Le proprietà di scheletro (lint, dipendenze, diagnostiche) sono imposte dagli script, quindi un controllo negativo prova che possono fallire davvero e non solo che passano.
+
+  - **Unità:** un test per pacchetto che importa il modulo e ne verifica il marcatore, così la suite prova il collegamento e la compilazione in Swift 6. In `DesignSystem`, un test `@MainActor` costruisce `EmptyStateView` e ne verifica `title` e `systemImage`.
+  - **Controlli negativi:** una sonda di lint deliberata (AC-4) e un manifest con una dipendenza esterna non ammessa (AC-7). Ciascuno deve far fallire lo script e poi, rimosso, farlo tornare verde.
+  - **Build pulita:** prima del gate si cancellano `build/` e `Packages/*/.build/`, e la build parte da zero con le diagnostiche promosse a errori (AC-2). AC-3 si prova su un clone fresco in una directory temporanea.
+  - **Pipeline:** la prova di AC-5 è l'esecuzione GitHub sul commit HEAD, letta via API e non dedotta dal push.
+  - **Due architetture, tre livelli.**
+    1. In locale: `swift test --arch x86_64` sotto Rosetta, per trovare presto gli errori di compilazione `x86_64`, e la build universale con `lipo` (AC-8).
+    2. In CI: il job `intel`, che esegue i test in `x86_64` nativo su hardware Intel.
+    3. In revisione: l'avvio dell'app sul Mac Intel dell'utente (AC-6).
+
+    Solo il secondo e il terzo provano il comportamento su Intel.
+  - **Versione minima di Xcode:** il job `minimum` compila e prova tutto con Xcode 16. È ciò che rende vero il «Xcode 16 o successivo» della spec, mentre il lavoro quotidiano avviene su Xcode 27.
+
+  ### Rinuncia ai test di interfaccia automatici (XCUITest)
+
+  **Motivo:** l'unico comportamento visibile è una finestra statica, senza interazione. Un target XCUITest richiederebbe, in locale, l'autorizzazione della modalità di automazione dell'interfaccia, e la spec lo esclude dai passi di CI (AC-5 elenca solo lint, build, test e build dell'app). XCUITest entra con la prima spec di navigazione da tastiera.
+  **Evidenza usata al suo posto:** le chiavi dell'Info.plist dell'app compilata, verificate con `plutil` (titolo, nessuna richiesta di permesso); la sopravvivenza del processo dopo `open`; il codice dell'app, che non usa API protette (`grep`); l'osservazione manuale della finestra nella dimostrazione di revisione. `record_demo_video` è `false` in configurazione: la dimostrazione è filmabile, ma il video non è previsto.
+
+  ---
+
+  ## Impatto sulla Wiki
+
+  ```yaml
+  wiki_impact:
+    read: [references/prd]
+    update: [operations/development, engineering/code-map, overview, architecture/context-map]
+    create: [decisions/universal-binary-platform]
+  ```
+
+  Ragionamento per pagina candidata (una riga ciascuna):
+
+  - `operations/development` — **update**: AC-3 chiede che il comando di build e test sia documentato qui, e la pagina afferma «nessuna toolchain di prodotto né integrazione continua», «non c'è un progetto Xcode, non c'è un pacchetto sotto `Packages/`» e che con i soli Command Line Tools si costruisce tutto, affermazioni che questa spec rende false.
+  - `engineering/code-map` — **update**: la pagina afferma che non esistono punti di ingresso dell'applicazione, automazioni o infrastruttura, e che la struttura `Packages/` «continua a non esistere su disco». Inoltre `wiki inspect` restituirà nuovi confini (`App`, `Packages`), che la `coverage` del frontmatter deve rappresentare tutti.
+  - `overview` — **update**: la tabella dello Stack dichiara «Nessun codice di prodotto», «SwiftUI assente» e «integrazione continua … assenti», e la descrizione dello stato del repository parla solo dei banchi: dopo questa spec esistono un'app SwiftUI, pacchetti di prodotto e una pipeline.
+  - `architecture/context-map` — **update**: la pagina afferma «Non esistono sorgenti di prodotto, punti di ingresso dell'applicazione o schemi». Dopo questa spec esistono un punto di ingresso e sette pacchetti scheletro che portano il nome di contesti della mappa, pur senza logica, quindi la frase va corretta senza dichiarare risolto alcun contesto. È già `evidence-changed`, perché cita la radice `.`.
+  - `operations/development` (aggiunta del 2026-12-16): oltre a quanto sopra, documenta la fase `app-universal`, il controllo `--arch x86_64` sotto Rosetta, i tre job della CI e il Mac Intel come prerequisito della revisione e come futuro runner.
+  - `overview` (aggiunta del 2026-12-16): la riga «Piattaforma» della tabella dello Stack diventa «binario universale, Apple Silicon e Intel».
+  - `decisions/universal-binary-platform` — **create**: ADR-017 supera la soglia (vedi *Decisioni architetturali*), e nessuna pagina `type: decision` esistente copre la piattaforma. La verifica di adozione (impostazioni del progetto, fase `app-universal`, job `intel` e `minimum`) nasce con questa spec.
+  - `references/prd` — **read**: il piano si fonda su Project Structure, Development Environment, CI/CD, NFR-S8, ADR-017 e NFR-P13. La pagina è già stata rigenerata alla 1.7 nella revisione del PRD, fuori da questa spec, e questa spec non cambia il PRD.
+  - `decisions/file-identity-primitives` — nessun impatto: l'identità dei file non è implementata dallo scheletro, e le primitive misurate valgono su entrambe le architetture.
+  - `decisions/volume-class-observation` — nessun impatto: nessun osservatore nello scheletro, e il meccanismo per classe di volume non dipende dal processore.
+  - `decisions/work-admission-budget` — nessun impatto in questa spec: le stime calibrate su Apple Silicon diventano ipotesi su Intel per NFR-P13, ma è un'affermazione del PRD, e la pagina andrà aggiornata con la misura su Intel, che è fuori ambito.
+  - `decisions/xmp-sidecar-write-protocol` — nessun impatto: nessun sidecar nello scheletro, e `renamex_np` con `RENAME_SWAP` è disponibile su entrambe le architetture.
+  - `decisions/recoverable-file-batches` — nessun impatto: nessuna operazione su file nello scheletro.
+
+  _Piano generato con ARchetipo Planning — 2026-12-03, rivisto il 2026-12-16_
+tasks:
+  - id: TASK-01
+    title: Sette pacchetti SPM locali sotto Packages/ con marcatore di modulo, EmptyStateView e suite Swift Testing
+    type: Impl
+    status: TODO
+    body: |-
+      ## Objective
+      Esistono `Packages/Catalog`, `Packages/Metadata`, `Packages/Thumbnails`, `Packages/Work`, `Packages/Access`, `Packages/DerivedCache` e `Packages/DesignSystem`, ciascuno compilabile in Swift 6 e con una suite Swift Testing che passa; `DesignSystem` espone `EmptyStateView`.
+
+      ## Read
+      - `Spikes/03-xmp-roundtrip/Package.swift` — solo come riferimento di stile del manifest (rientro di 2 spazi, `swiftLanguageMode(.v6)`, `platforms: [.macOS(.v15)]`). **Non** copiare il blocco `commandLineToolsTestingPlugins` / `unsafeFlags`: il prodotto richiede Xcode.
+      - `docs/PRD.md` § Project Structure (righe ~470-511) — nomi e ruolo dei pacchetti.
+      - `.gitignore` — conferma che `Packages/*/.build/` e `.swiftpm/` sono già ignorati.
+
+      ## Change
+      - Crea, per ogni `<Nome>` in `Catalog Metadata Thumbnails Work Access DerivedCache DesignSystem`:
+        - `Packages/<Nome>/Package.swift`
+        - `Packages/<Nome>/Sources/<Nome>/<Nome>.swift`
+        - `Packages/<Nome>/Tests/<Nome>Tests/<Nome>Tests.swift`
+      - In più: `Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift` e `Packages/DesignSystem/Tests/DesignSystemTests/EmptyStateViewTests.swift`.
+      - Non-obiettivi: nessun pacchetto `Sidecar`, `Duplicates`, `Quality`, `FileOps`, `DurableState` o `IndexStore`; nessuna dipendenza fra pacchetti; nessuna `.package(...)`; nessuna logica di dominio; nessun file sotto `Spikes/`.
+
+      ## Steps
+      1. Verifica i prerequisiti: `xcode-select -p` deve puntare dentro un `Xcode*.app` e `xcodebuild -version` deve riportare Xcode 16 o successivo. Altrimenti fermati: è il Blocker.
+      2. Scrivi ogni `Package.swift` esattamente con questa forma, sostituendo `<Nome>`:
+         ```swift
+         // swift-tools-version: 6.0
+         import PackageDescription
+
+         let package = Package(
+           name: "<Nome>",
+           platforms: [.macOS(.v15)],
+           products: [
+             .library(name: "<Nome>", targets: ["<Nome>"])
+           ],
+           targets: [
+             .target(
+               name: "<Nome>",
+               swiftSettings: [.swiftLanguageMode(.v6)]
+             ),
+             .testTarget(
+               name: "<Nome>Tests",
+               dependencies: ["<Nome>"],
+               swiftSettings: [.swiftLanguageMode(.v6)]
+             ),
+           ]
+         )
+         ```
+      3. Scrivi `Sources/<Nome>/<Nome>.swift` con un commento di una riga sul ruolo del pacchetto preso dal PRD e:
+         ```swift
+         /// Marcatore del modulo: prova che il pacchetto è collegato e compilato.
+         public enum <Nome>Module {
+           public static let name = "<Nome>"
+         }
+         ```
+      4. Scrivi `Tests/<Nome>Tests/<Nome>Tests.swift`:
+         ```swift
+         import Testing
+
+         @testable import <Nome>
+
+         @Test func moduleIsLinked() {
+           #expect(<Nome>Module.name == "<Nome>")
+         }
+         ```
+      5. Scrivi `Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift`: `import SwiftUI`; `public struct EmptyStateView: View` con `public let title: String`, `public let systemImage: String`, `public init(title: String, systemImage: String)` e `public var body: some View { ContentUnavailableView(title, systemImage: systemImage) }`.
+      6. Scrivi `EmptyStateViewTests.swift`: `import Testing`, `@testable import DesignSystem`, un `@MainActor @Test func carriesTitleAndSymbol()` che costruisce `EmptyStateView(title: "Nessuna cartella aperta", systemImage: "folder")` e verifica con `#expect` entrambe le proprietà.
+      7. Esegui il Verify per ognuno dei sette pacchetti.
+
+      ## Verify
+      - Run (dalla radice del repository): `for p in Packages/*/; do swift test --package-path "$p" -Xswiftc -warnings-as-errors || exit 1; done`
+      - Expect: codice di uscita 0; per ognuno dei sette pacchetti Swift Testing stampa `Test run with N tests passed` con N ≥ 1 (N = 2 per `DesignSystem`) e nessuna riga `warning:` o `error:`.
+      - Run: `for p in Packages/*/; do swift test --package-path "$p" --arch x86_64 -Xswiftc -warnings-as-errors || exit 1; done`
+      - Expect: gli stessi esiti in `x86_64` sotto Rosetta. È un controllo preliminare di compilazione, non la prova su hardware Intel, che fa il job `intel` della CI.
+      - Run: `ls -d Packages/*/ | wc -l`
+      - Expect: `7`.
+
+      ## Done
+      - [ ] AC-1 — i sette pacchetti esistono, ciascuno con almeno un target di test che passa.
+      - [ ] AC-2 — ogni manifest dichiara `swiftLanguageMode(.v6)`, e la compilazione con `-warnings-as-errors` riesce.
+      - [ ] AC-7 — nessun `Package.swift` contiene `.package(`.
+      - [ ] AC-6 (supporto) — `EmptyStateView` è pubblico e testato.
+
+      ## Blockers
+      None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+  - id: TASK-02
+    title: iMAGESurfer.xcodeproj scritto a mano (formato Xcode 16) e target applicativo sottile sotto App/
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-01
+    body: |-
+      ## Objective
+      `xcodebuild` compila il target `iMAGESurfer`, che collega i sette pacchetti locali e produce `iMAGE Surfer.app`: una finestra «iMAGE Surfer» con lo stato vuoto «Nessuna cartella aperta», senza chiavi di permesso nell'Info.plist.
+
+      ## Read
+      - `Packages/*/Package.swift` (da TASK-01) — nomi esatti dei prodotti libreria.
+      - `Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift` — firma di `EmptyStateView`.
+      - `.gitignore` — `build/`, `DerivedData/` e `xcuserdata/` sono già ignorati.
+
+      ## Change
+      - Crea `App/iMAGESurferApp.swift`, `App/RootView.swift`, `App/iMAGESurfer.entitlements`.
+      - Crea `iMAGESurfer.xcodeproj/project.pbxproj`, `iMAGESurfer.xcodeproj/project.xcworkspace/contents.xcworkspacedata` e `iMAGESurfer.xcodeproj/xcshareddata/xcschemes/iMAGESurfer.xcscheme`.
+      - Non-obiettivi: nessun `EXCLUDED_ARCHS`, nessuna impostazione per architettura (`ARCHS[arch=…]`), nessun `#if arch` nel codice; nessun target di test di interfaccia, nessun `Assets.xcassets`, nessuna cartella `Commands/` od `Onboarding/`, nessun Info.plist su file, nessuna firma con team, nessun hardened runtime, nessun XcodeGen/Tuist.
+
+      ## Steps
+      1. `App/iMAGESurferApp.swift`:
+         ```swift
+         import SwiftUI
+
+         @main
+         struct iMAGESurferApp: App {
+           var body: some Scene {
+             WindowGroup("iMAGE Surfer") {
+               RootView()
+             }
+           }
+         }
+         ```
+         Se SwiftLint segnala `type_name` per il nome minuscolo iniziale, aggiungi sopra la struct `// swiftlint:disable:next type_name` (decisione presa: il nome del tipo segue il prodotto).
+      2. `App/RootView.swift`: `import DesignSystem`, `import SwiftUI`; `struct RootView: View { var body: some View { EmptyStateView(title: "Nessuna cartella aperta", systemImage: "folder").frame(minWidth: 640, minHeight: 400) } }`.
+      3. `App/iMAGESurfer.entitlements`: plist XML 1.0 con un `<dict/>` vuoto.
+      4. `project.pbxproj` (`archiveVersion = 1`, `objectVersion = 77`; ID a 24 cifre esadecimali maiuscole, fissi e unici, per esempio con il prefisso `5E0000000000000000000` seguito da un progressivo di 3 cifre). Oggetti, e nient'altro:
+         - `PBXProject`: `preferredProjectObjectVersion = 77`, `developmentRegion = it`, `knownRegions = (it, Base)`, `mainGroup`, `productRefGroup`, `packageReferences` con i sette `XCLocalSwiftPackageReference` (`relativePath = Packages/<Nome>`), `targets = (iMAGESurfer)`, `buildConfigurationList` di progetto.
+         - Gruppo principale `PBXGroup` con figli: il `PBXFileSystemSynchronizedRootGroup` `App` (`path = App`, `sourceTree = "<group>"`) e il gruppo `Products` con il `PBXFileReference` `iMAGE Surfer.app` (`explicitFileType = wrapper.application`, `includeInIndex = 0`, `sourceTree = BUILT_PRODUCTS_DIR`).
+         - `PBXFileSystemSynchronizedBuildFileExceptionSet` sul gruppo `App` con `membershipExceptions = (iMAGESurfer.entitlements)` e `target` = il target applicativo.
+         - `PBXNativeTarget` `iMAGESurfer`: `productType = "com.apple.product-type.application"`, `productName = iMAGESurfer`, `buildPhases` = Sources, Frameworks, Resources, `fileSystemSynchronizedGroups = (App)`, `packageProductDependencies` = i sette `XCSwiftPackageProductDependency` (`productName = <Nome>`, `package` = il riferimento locale corrispondente).
+         - `PBXFrameworksBuildPhase` con sette `PBXBuildFile` (`productRef` = ogni dipendenza di prodotto); `PBXSourcesBuildPhase` e `PBXResourcesBuildPhase` vuote.
+         - Due `XCConfigurationList` (progetto e target), ciascuna con `Debug` e `Release`, `defaultConfigurationName = Release`.
+         - Impostazioni di progetto (entrambe le configurazioni): `SDKROOT = macosx`, `MACOSX_DEPLOYMENT_TARGET = 15.0`, `SWIFT_VERSION = 6.0`, `SWIFT_STRICT_CONCURRENCY = complete`, `CLANG_ENABLE_MODULES = YES`, `ENABLE_USER_SCRIPT_SANDBOXING = YES`. `ARCHS = "$(ARCHS_STANDARD)"` (binario universale `arm64 x86_64`, ADR-017). Solo in Debug: `ONLY_ACTIVE_ARCH = YES`, `SWIFT_OPTIMIZATION_LEVEL = "-Onone"`, `DEBUG_INFORMATION_FORMAT = dwarf`, `SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG`. In Release: `SWIFT_COMPILATION_MODE = wholemodule`.
+         - Impostazioni del target (entrambe): `PRODUCT_NAME = "iMAGE Surfer"`, `PRODUCT_BUNDLE_IDENTIFIER = "io.github.alessandro-giardina.iMAGESurfer"`, `MARKETING_VERSION = 0.1.0`, `CURRENT_PROJECT_VERSION = 1`, `GENERATE_INFOPLIST_FILE = YES`, `INFOPLIST_KEY_CFBundleDisplayName = "iMAGE Surfer"`, `INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography"`, `CODE_SIGN_STYLE = Manual`, `CODE_SIGN_IDENTITY = "-"`, `CODE_SIGN_ENTITLEMENTS = App/iMAGESurfer.entitlements`, `ENABLE_APP_SANDBOX = NO`, `ENABLE_HARDENED_RUNTIME = NO`, `COMBINE_HIDPI_IMAGES = YES`, `LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/../Frameworks")`, `SWIFT_EMIT_LOC_STRINGS = NO`. Nessuna chiave `INFOPLIST_KEY_NS*UsageDescription`.
+      5. `project.xcworkspace/contents.xcworkspacedata`: il workspace standard con `<FileRef location = "self:">`.
+      6. `xcshareddata/xcschemes/iMAGESurfer.xcscheme`: schema condiviso con `BuildAction` (`BuildableReference` con `BuildableName = "iMAGE Surfer.app"`, `BlueprintName = iMAGESurfer`, `BlueprintIdentifier` = ID del target, `ReferencedContainer = "container:iMAGESurfer.xcodeproj"`), `LaunchAction` con `BuildableProductRunnable` sullo stesso riferimento, `TestAction`, `ProfileAction`, `AnalyzeAction` e `ArchiveAction` standard.
+      7. Esegui il Verify. Se `xcodebuild` rifiuta il progetto, correggi il `pbxproj` leggendo il messaggio d'errore; non aprire né salvare il progetto con l'interfaccia di Xcode per rigenerarlo.
+
+      ## Verify
+      - Run: `xcodebuild -list -project iMAGESurfer.xcodeproj`
+      - Expect: `Targets:` contiene `iMAGESurfer`, `Schemes:` contiene `iMAGESurfer`.
+      - Run: `xcodebuild -project iMAGESurfer.xcodeproj -scheme iMAGESurfer -configuration Debug -derivedDataPath build/DerivedData SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build`
+      - Expect: `** BUILD SUCCEEDED **` e nessuna riga `warning:` proveniente da `App/` o da `Packages/`.
+      - Run: `plutil -p "build/DerivedData/Build/Products/Debug/iMAGE Surfer.app/Contents/Info.plist" | grep -c UsageDescription`
+      - Expect: `0` (grep esce con 1: è l'esito atteso).
+      - Run: `plutil -p "build/DerivedData/Build/Products/Debug/iMAGE Surfer.app/Contents/Info.plist" | grep -E '"CFBundle(Name|DisplayName)"'`
+      - Expect: entrambe le righe con valore `"iMAGE Surfer"`.
+      - Run: `open "build/DerivedData/Build/Products/Debug/iMAGE Surfer.app" && until pgrep -x "iMAGE Surfer" >/dev/null; do sleep 1; done; sleep 3; pgrep -x "iMAGE Surfer" && pkill -x "iMAGE Surfer"`
+      - Expect: un PID stampato (l'app è partita ed è viva dopo 3 s), poi la chiusura. Chiudi il comando con un timeout di 60 s.
+
+      ## Done
+      - [ ] AC-1 — `iMAGESurfer.xcodeproj` esiste con il target applicativo sotto `App/`, collegato ai sette pacchetti locali.
+      - [ ] AC-2 — `SWIFT_VERSION = 6.0` e `SWIFT_STRICT_CONCURRENCY = complete` nel progetto; build con `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES` riuscita.
+      - [ ] AC-6 — Info.plist con nome «iMAGE Surfer» e nessuna chiave `UsageDescription`; finestra `WindowGroup("iMAGE Surfer")` con `EmptyStateView(title: "Nessuna cartella aperta", …)`; l'app si avvia.
+      - [ ] AC-7 — il target applicativo dipende dai pacchetti, mai il contrario.
+      - [ ] AC-8 (supporto) — `ARCHS = "$(ARCHS_STANDARD)"` e `MACOSX_DEPLOYMENT_TARGET = 15.0` nel progetto, `ONLY_ACTIVE_ARCH = YES` solo in Debug. La prova `lipo` è in TASK-03.
+
+      ## Blockers
+      None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+  - id: TASK-03
+    title: Scripts/build-and-test.sh - comando unico a fasi con guardia delle dipendenze e diagnostiche come errori
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      `Scripts/build-and-test.sh`, senza argomenti, compila i sette pacchetti, ne esegue i test, compila l'app e ne verifica la build Release universale, uscendo con 0. Ogni diagnostica del compilatore e ogni dipendenza esterna non ammessa lo fanno uscire con un valore diverso da 0.
+
+      ## Read
+      - `Packages/*/Package.swift` — forma dei manifest (TASK-01).
+      - Il comando `xcodebuild` del Verify di TASK-02.
+
+      ## Change
+      - Crea `Scripts/build-and-test.sh`, eseguibile (`chmod +x`).
+      - Non-obiettivi: nessun lint qui (è di TASK-04); nessun test di interfaccia; nessuna dipendenza da `jq` o da Python; nessun riferimento a `Spikes/`.
+
+      ## Steps
+      1. Intestazione: `#!/usr/bin/env bash`, `set -euo pipefail`, `cd "$(dirname "$0")/.."` (lo script funziona da qualsiasi directory), e un commento d'uso che elenca le fasi.
+      2. Variabili: `PROJECT=iMAGESurfer.xcodeproj`, `SCHEME=iMAGESurfer`, `DERIVED=build/DerivedData`. La lista dei pacchetti si ricava a ogni esecuzione: `PACKAGES=()` riempita con `for m in Packages/*/Package.swift; do PACKAGES+=("$(dirname "$m")"); done`. Se è vuota, lo script esce con 1 e un messaggio.
+      3. Funzione `check_dependencies`, che rende AC-7 verificabile meccanicamente:
+         - righe esterne: `grep -nE '\.package\(\s*url:' Packages/*/Package.swift | grep -v 'https://github.com/groue/GRDB.swift' || true`;
+         - righe locali non ammesse: `grep -nE '\.package\(\s*(name:[^,]*,\s*)?path:' Packages/*/Package.swift | grep -vE 'path:\s*"\.\./[A-Za-z]+"' || true`.
+         - Se una delle due non è vuota, stampa `Dipendenza non ammessa (NFR-S8 / AC-7):` seguito dalle righe, ed esce con 1. Altrimenti stampa `Dipendenze: nessuna dipendenza esterna non ammessa`.
+      4. Funzione `packages_build`: `check_dependencies`, poi per ogni pacchetto `echo "==> build $p"` e `swift build --package-path "$p" -Xswiftc -warnings-as-errors`.
+      5. Funzione `packages_test`: per ogni pacchetto `echo "==> test $p"` e `swift test --package-path "$p" -Xswiftc -warnings-as-errors`.
+      6. Funzione `app_build`: `xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug -derivedDataPath "$DERIVED" -quiet SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build`, poi `echo "==> app: build riuscita ($DERIVED/Build/Products/Debug/iMAGE Surfer.app)"`.
+      7. Funzione `app_universal` (AC-8): `xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -derivedDataPath "$DERIVED" -quiet ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build`; poi `BIN="$DERIVED/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer"`, `ARCHS_FOUND=$(lipo -archs "$BIN")`, `echo "==> app universale: $ARCHS_FOUND"`. Se `$ARCHS_FOUND` non contiene sia `arm64` sia `x86_64`, stampa `Binario non universale (AC-8)` ed esce con 1.
+      8. Dispatch su `${1:-all}`: `packages-build`, `packages-test`, `app-build`, `app-universal` e `all`, che esegue le quattro fasi in quest'ordine. Un argomento diverso stampa l'uso ed esce con 2.
+
+      ## Verify
+      - Run: `rm -rf build Packages/*/.build && Scripts/build-and-test.sh; echo "exit=$?"`
+      - Expect: `exit=0`; una riga `==> test Packages/<Nome>/` per ognuno dei sette pacchetti, ciascuna seguita da `Test run with N tests passed`; la riga `==> app: build riuscita …`; la riga `==> app universale: …` con `x86_64` e `arm64`.
+      - Run: `Scripts/build-and-test.sh app-universal && vtool -show-build "build/DerivedData/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer" | grep -E 'architecture|minos'`
+      - Expect: `==> app universale: x86_64 arm64` (l'ordine può variare) e, per ciascuna delle due architetture, `minos 15.0`.
+      - Run: `Scripts/build-and-test.sh packages-build; echo "exit=$?"`
+      - Expect: `Dipendenze: nessuna dipendenza esterna non ammessa`, `exit=0`.
+      - Run: `Scripts/build-and-test.sh bogus; echo "exit=$?"`
+      - Expect: messaggio d'uso, `exit=2`.
+
+      ## Done
+      - [ ] AC-3 — un solo comando, `Scripts/build-and-test.sh`, compila pacchetti e app ed esegue tutti i test, uscendo con 0.
+      - [ ] AC-2 — pacchetti e app si compilano con le diagnostiche promosse a errori.
+      - [ ] AC-8 — `app-universal` produce un binario `x86_64` + `arm64` con macOS 15 come minimo, e fallisce se manca un'architettura.
+      - [ ] AC-7 — `check_dependencies` gira in ogni `packages-build` e respinge `.package(url:)` diversi da GRDB e percorsi locali fuori da `Packages/`.
+
+      ## Blockers
+      None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+  - id: TASK-04
+    title: Scripts/lint.sh con swift-format in modalità lint e SwiftLint, configurazioni .swift-format e .swiftlint.yml
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      `Scripts/lint.sh` esegue `swift format lint --strict` e `swiftlint lint --strict` su `App/` e `Packages/`: esce con 0 sull'albero pulito, e con un valore diverso da 0 quando c'è una violazione, nominando il file.
+
+      ## Read
+      - `App/*.swift` e `Packages/*/Sources`, `Packages/*/Tests` (TASK-01, TASK-02) — il codice da mantenere pulito.
+      - `Spikes/03-xmp-roundtrip/Sources/XMPKit/*.swift` — solo per lo stile esistente: 2 spazi e righe entro 100 colonne.
+
+      ## Change
+      - Crea `.swift-format`, `.swiftlint.yml` e `Scripts/lint.sh` (eseguibile).
+      - Correggi solo il codice di `App/` e `Packages/` se il lint lo segnala.
+      - Non-obiettivi: nessun lint su `Spikes/`; nessuna regola opt-in di SwiftLint oltre a quelle indicate; nessun plugin SPM; nessun `swiftlint --fix` o `swift format --in-place` automatico dentro lo script.
+
+      ## Steps
+      1. Prerequisito: `swiftlint version` stampa una versione. Se non la stampa, `brew install swiftlint` (installazione concordata con l'utente).
+      2. `.swift-format` (JSON):
+         ```json
+         {
+           "version": 1,
+           "lineLength": 100,
+           "indentation": { "spaces": 2 },
+           "tabWidth": 2,
+           "maximumBlankLines": 1,
+           "respectsExistingLineBreaks": true,
+           "lineBreakBeforeEachArgument": false
+         }
+         ```
+      3. `.swiftlint.yml`:
+         ```yaml
+         included:
+           - App
+           - Packages
+         excluded:
+           - Packages/*/.build
+         disabled_rules:
+           - trailing_comma # in conflitto con swift-format, che aggiunge la virgola finale nelle liste su più righe
+         line_length:
+           warning: 100
+           ignores_comments: true
+         ```
+         Se sul codice pulito emerge un conflitto fra le due regole (una vuole ciò che l'altra vieta), disattiva la regola di SwiftLint in `disabled_rules`, con un commento che nomini la regola di `swift-format` in conflitto. Non disattivare regole di `swift-format`.
+      4. `Scripts/lint.sh`:
+         - `#!/usr/bin/env bash`, `set -uo pipefail` (senza `-e`: devono girare entrambi gli strumenti), `cd "$(dirname "$0")/.."`;
+         - se `command -v swiftlint` fallisce: stampa `SwiftLint non trovato: brew install swiftlint` su stderr ed esci con 2;
+         - `status=0`;
+         - `echo "==> swift-format"`; `find App Packages -name '*.swift' -not -path '*/.build/*' -print0 | xargs -0 swift format lint --strict --configuration .swift-format || status=1`;
+         - `echo "==> SwiftLint"`; `swiftlint lint --strict --quiet --config .swiftlint.yml || status=1`;
+         - se `status` è 0 stampa `Lint: nessuna violazione`, altrimenti `Lint: violazioni trovate`; `exit $status`.
+      5. Esegui lo script e correggi il codice finché esce con 0. Le correzioni di formato si possono applicare una volta a mano con `swift format --in-place --configuration .swift-format <file>`.
+
+      ## Verify
+      - Run: `Scripts/lint.sh; echo "exit=$?"`
+      - Expect: `Lint: nessuna violazione`, `exit=0`.
+      - Run: `printf 'let probe = 1;\n' > Packages/Catalog/Sources/Catalog/LintProbe.swift; Scripts/lint.sh; echo "exit=$?"; rm Packages/Catalog/Sources/Catalog/LintProbe.swift`
+      - Expect: almeno una riga che inizia con il percorso `Packages/Catalog/Sources/Catalog/LintProbe.swift:1:` (da `swift-format` e/o da SwiftLint), `Lint: violazioni trovate`, `exit=1`; dopo la rimozione la sonda non esiste più (`git status --short` non la mostra).
+
+      ## Done
+      - [ ] AC-4 — `Scripts/lint.sh` esegue `swift-format` in modalità lint e SwiftLint; 0 sull'albero pulito; diverso da 0, con il file nominato, quando c'è una violazione.
+
+      ## Blockers
+      None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+  - id: TASK-05
+    title: Prove locali di accettazione - build pulita, controlli negativi di lint e dipendenze, contratto dell'app
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-03
+      - TASK-04
+    body: |-
+      ## Objective
+      Le proprietà di scheletro sono provate in locale contro i loro oracoli, compresi i casi negativi. Gli esiti dei comandi sono registrati come evidenza per AC-1, AC-2, AC-4, AC-6, AC-7 e AC-8.
+
+      ## Read
+      - `Scripts/build-and-test.sh`, `Scripts/lint.sh`, `.swiftlint.yml`, `.swift-format`.
+      - `App/iMAGESurferApp.swift`, `App/RootView.swift`, `iMAGESurfer.xcodeproj/project.pbxproj`.
+
+      ## Change
+      - Nessun file versionato. File temporanei solo dove indicato, sempre rimossi alla fine dello stesso passo.
+      - Se una prova fallisce, la correzione va nel file del task che lo possiede (TASK-01…04), non aggirando l'oracolo.
+
+      ## Steps
+      1. **AC-1 (struttura):** `test -d iMAGESurfer.xcodeproj && test -d App && for n in Catalog Metadata Thumbnails Work Access DerivedCache DesignSystem; do test -f Packages/$n/Package.swift && test -d Packages/$n/Tests/${n}Tests || echo "MANCA $n"; done`: nessuna riga `MANCA`.
+      2. **AC-2 (Swift 6 e concorrenza completa):** `grep -c 'swiftLanguageMode(.v6)' Packages/*/Package.swift` deve dare 2 per file; `grep -cE 'SWIFT_VERSION = 6\.0;' iMAGESurfer.xcodeproj/project.pbxproj` ≥ 2; `grep -cE 'SWIFT_STRICT_CONCURRENCY = complete;' iMAGESurfer.xcodeproj/project.pbxproj` ≥ 2.
+      3. **AC-2/AC-3 (build pulita):** `rm -rf build Packages/*/.build && Scripts/build-and-test.sh 2>&1 | tee "$TMPDIR/us005-build.log"; echo "exit=${PIPESTATUS[0]}"` → `exit=0`; `grep -E '(App|Packages)/.*: warning:' "$TMPDIR/us005-build.log"` non trova nulla.
+      4. **AC-4 (lint, positivo e negativo):** ripeti i due comandi del Verify di TASK-04 e conferma 0, poi 1 con il percorso della sonda in uscita, poi la sonda rimossa.
+      5. **AC-7 (dipendenze, negativo):** `cp Packages/Work/Package.swift "$TMPDIR/Work.Package.swift.bak"`; inserisci nel manifest di `Work`, dopo `platforms:`, la riga `dependencies: [.package(url: "https://github.com/apple/swift-algorithms", from: "1.0.0")],`; `Scripts/build-and-test.sh packages-build; echo "exit=$?"` → `Dipendenza non ammessa (NFR-S8 / AC-7):`, una riga con `Packages/Work/Package.swift`, `exit=1`; ripristina con `cp "$TMPDIR/Work.Package.swift.bak" Packages/Work/Package.swift` e verifica con `git diff --exit-code Packages/Work/Package.swift`. Poi `grep -rn 'App/' Packages/*/Package.swift` non trova nulla.
+      6. **AC-6 (contratto dell'app):** i quattro comandi `plutil`/`open`/`pgrep` del Verify di TASK-02 sull'app prodotta al passo 3; inoltre `grep -rnE 'FileManager|NSOpenPanel|URL\(fileURLWithPath|requestAccess|AVCaptureDevice|CLLocationManager' App Packages --include='*.swift'` non trova nulla, cioè nessuna API che possa chiedere un permesso.
+
+      7. **AC-8 (binario universale):** dopo il passo 3, `lipo -archs "build/DerivedData/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer"` riporta `x86_64` e `arm64`; `vtool -show-build` sullo stesso file riporta `minos 15.0` per entrambe. Controllo negativo: `xcodebuild -project iMAGESurfer.xcodeproj -scheme iMAGESurfer -configuration Release -derivedDataPath "$TMPDIR/us005-arm" -quiet ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build`, poi la stessa verifica `lipo` usata dallo script, `lipo -archs "$TMPDIR/us005-arm/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer" | grep -q x86_64; echo "x86=$?"` → `x86=1`, cioè l'oracolo distingue un binario solo `arm64`. Poi `rm -rf "$TMPDIR/us005-arm"`.
+      8. **AC-6 in `x86_64` (preliminare, sotto Rosetta):** `arch -x86_64 "build/DerivedData/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer" & P=$!; sleep 5; kill -0 $P && echo vivo; kill $P`. Expect: `vivo`. La finestra su un Mac Intel reale si osserva in revisione.
+      9. **Test in `x86_64` sotto Rosetta:** `for p in Packages/*/; do swift test --package-path "$p" --arch x86_64 || exit 1; done`. Expect: sette suite verdi.
+
+      ## Verify
+      - Run: i comandi dei passi 1-9, in ordine, dalla radice del repository.
+      - Expect: passo 1 senza `MANCA`; passo 2 con i conteggi indicati; passo 3 `exit=0` e nessun warning; passo 4 `0`, poi `1` con il percorso della sonda; passo 5 `exit=1` con la riga di `Packages/Work/Package.swift`, poi il manifest identico a HEAD; passo 6 nessuna `UsageDescription`, nome «iMAGE Surfer», processo vivo, `grep` vuoto; passo 7 `x86_64` e `arm64` con `minos 15.0`, poi `x86=1` sul binario solo `arm64`; passo 8 `vivo`; passo 9 sette suite verdi. `git status --short` alla fine non mostra file temporanei.
+
+      ## Done
+      - [ ] AC-1 — struttura e sette suite verificate.
+      - [ ] AC-2 — modalità Swift 6 e concorrenza completa dichiarate; build pulita senza diagnostiche.
+      - [ ] AC-4 — il lint fallisce sulla sonda nominando `Packages/Catalog/Sources/Catalog/LintProbe.swift`, e passa senza.
+      - [ ] AC-6 — nessuna chiave di permesso, titolo «iMAGE Surfer», avvio riuscito, nessuna API protetta nel codice.
+      - [ ] AC-7 — la guardia respinge una dipendenza esterna non ammessa; nessun pacchetto fa riferimento ad `App/`.
+      - [ ] AC-8 — binario Release `x86_64` + `arm64` con `minos 15.0`; l'oracolo `lipo` respinge un binario solo `arm64`.
+      - [ ] AC-6 (preliminare) — l'eseguibile `x86_64` resta vivo sotto Rosetta; i test dei pacchetti passano in `x86_64`.
+
+      ## Blockers
+      None.
+  - id: TASK-06
+    title: .github/workflows/ci.yml - tre job a ogni push (Xcode più recente, Xcode 16, runner Intel) e prima esecuzione verde
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-05
+    body: |-
+      ## Objective
+      A ogni push GitHub Actions esegue tre job, e la prima esecuzione sul commit che introduce la pipeline è verde in tutti e tre:
+      - `latest` (Xcode 27): lint, build dei pacchetti, test, build dell'app e build universale;
+      - `minimum` (Xcode 16): build dei pacchetti, test e build dell'app;
+      - `intel` (hardware Intel, `x86_64` nativo): build dei pacchetti, test e build dell'app.
+
+      ## Read
+      - `Scripts/lint.sh`, `Scripts/build-and-test.sh`: fasi (`packages-build`, `packages-test`, `app-build`, `app-universal`) e codici d'uscita.
+      - `git remote -v`: `origin` è `https://github.com/alessandro-giardina/iMAGE_Surfer.git`. Il repository è pubblico, quindi l'API delle esecuzioni si legge senza autenticazione e i minuti dei runner standard sono gratuiti.
+
+      ## Change
+      - Crea `.github/workflows/ci.yml`.
+      - Non-obiettivi:
+        - nessun XCUITest, test di lunga durata, iniezione di arresti o corpus malformato;
+        - nessuna firma, notarizzazione o `.dmg`;
+        - nessuna cache e nessuna `strategy.matrix`: i tre job sono scritti per esteso, così i nomi dei passi restano stabili per la verifica;
+        - nessun `xcode-select` verso una versione esatta, nessuna azione di terzi oltre `actions/checkout@v4`, nessun passo su `Spikes/`, nessun runner ospitato.
+
+      ## Steps
+      1. Scrivi `.github/workflows/ci.yml`:
+         ```yaml
+         name: CI
+
+         on:
+           push:
+
+         jobs:
+           latest:
+             name: Xcode più recente - lint, build, test, build universale
+             runs-on: xcode-27
+             timeout-minutes: 30
+             steps:
+               - uses: actions/checkout@v4
+               - name: Toolchain
+                 run: |
+                   xcodebuild -version
+                   swift --version
+                   uname -m
+               - name: Installa SwiftLint
+                 run: command -v swiftlint || brew install swiftlint
+               - name: Lint
+                 run: Scripts/lint.sh
+               - name: Build dei pacchetti
+                 run: Scripts/build-and-test.sh packages-build
+               - name: Test
+                 run: Scripts/build-and-test.sh packages-test
+               - name: Build dell'app
+                 run: Scripts/build-and-test.sh app-build
+               - name: Build universale
+                 run: Scripts/build-and-test.sh app-universal
+
+           minimum:
+             name: Xcode 16 - build e test
+             runs-on: macos-15
+             timeout-minutes: 30
+             steps:
+               - uses: actions/checkout@v4
+               - name: Toolchain
+                 run: |
+                   xcodebuild -version
+                   swift --version
+                   uname -m
+               - name: Build dei pacchetti
+                 run: Scripts/build-and-test.sh packages-build
+               - name: Test
+                 run: Scripts/build-and-test.sh packages-test
+               - name: Build dell'app
+                 run: Scripts/build-and-test.sh app-build
+
+           intel:
+             name: Intel x86_64 - build e test
+             runs-on: macos-15-intel
+             timeout-minutes: 45
+             steps:
+               - uses: actions/checkout@v4
+               - name: Toolchain
+                 run: |
+                   xcodebuild -version
+                   swift --version
+                   uname -m
+               - name: Build dei pacchetti
+                 run: Scripts/build-and-test.sh packages-build
+               - name: Test
+                 run: Scripts/build-and-test.sh packages-test
+               - name: Build dell'app
+                 run: Scripts/build-and-test.sh app-build
+         ```
+      2. Conferma che gli script sono eseguibili nell'indice Git: `git ls-files -s Scripts/` deve mostrare `100755`. Altrimenti esegui `git update-index --chmod=+x Scripts/*.sh`.
+      3. Committa su `main` tutto il lavoro di TASK-01…06, con messaggio `feat(US-005): scheletro del progetto universale, lint e integrazione continua`. In questo repository non si usano rami di funzionalità.
+      4. **Chiedi all'utente la conferma esplicita per il push**, poi esegui `git push origin main`.
+      5. Attendi l'esecuzione con il comando del Verify. Se è rossa:
+         - leggi i log del job e del passo fallito dalla pagina `html_url` dell'esecuzione o via API (`/actions/runs/<id>/jobs`), correggi, committa, chiedi di nuovo conferma e ripeti il push;
+         - le cause più probabili sono differenze fra Xcode 27 e Xcode 16 (un'API o una sintassi più recente di Swift 6.0), da correggere nel codice. Non si toglie mai un passo e non si declassa un job;
+         - se un job non parte perché l'etichetta del runner non viene accettata (`xcode-27` o `macos-15-intel`), fermati e riporta all'utente l'errore esatto, senza cambiare runner di tua iniziativa.
+
+      ## Verify
+      - Run (timeout del comando 2700 s):
+        ```sh
+        SHA=$(git rev-parse HEAD); API=https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions
+        for i in $(seq 1 85); do R=$(curl -s "$API/runs?head_sha=$SHA"); S=$(echo "$R" | jq -r '.workflow_runs[0].status // "none"'); [ "$S" = completed ] && break; sleep 30; done
+        echo "$R" | jq -r '.workflow_runs[0] | "\(.conclusion) \(.html_url)"'
+        curl -s "$(echo "$R" | jq -r '.workflow_runs[0].jobs_url')" | jq -r '.jobs[] | "== \(.name) [\(.labels|join(","))] \(.conclusion)", (.steps[] | "   \(.number) \(.name) \(.conclusion)")'
+        ```
+      - Expect:
+        - la prima riga è `success https://github.com/…/actions/runs/<id>`;
+        - tre blocchi `==`, uno per job, tutti `success`;
+        - in `latest`: `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app` e `Build universale`, in quest'ordine, tutti `success`;
+        - in `minimum` e `intel`: `Build dei pacchetti`, `Test` e `Build dell'app`, tutti `success`.
+      - Run: `curl -s "$(echo "$R" | jq -r '.workflow_runs[0].jobs_url')" | jq -r '.jobs[].id' | while read J; do curl -sL "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/jobs/$J/logs" | grep -E '^.{0,40}(Xcode [0-9]+\.|arm64$|x86_64$)' | head -3; done`. I log dei job pubblici possono richiedere autenticazione: se la risposta è vuota o un errore, leggi le stesse righe del passo `Toolchain` sulla pagina `html_url`.
+      - Expect: `latest` stampa Xcode 27.x e `arm64`; `minimum` stampa Xcode 16.x e `arm64`; `intel` stampa Xcode 16.x e `x86_64`.
+
+      ## Done
+      - [ ] AC-5: `.github/workflows/ci.yml` esegue a ogni push i tre job, con i passi nell'ordine richiesto, e l'esecuzione sul commit pushato è verde in tutti e tre (registra `html_url`).
+      - [ ] AC-8: il passo `Build universale` di `latest` è `success`.
+      - [ ] AC-1, AC-2: i test dei sette pacchetti passano con Xcode 27 e con Xcode 16, e in `x86_64` nativo sul runner Intel.
+
+      ## Blockers
+      Il push su `origin/main` è un'azione esterna: serve la conferma esplicita dell'utente prima di ogni push.
+  - id: TASK-07
+    title: Wiki operations/development - toolchain di prodotto, comando unico di build e test, lint e CI
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      La pagina `operations/development` documenta la toolchain di prodotto che ora esiste: il comando `Scripts/build-and-test.sh` (AC-3), `Scripts/lint.sh`, i prerequisiti e la pipeline. La pagina è `generated`.
+
+      ## Read
+      - `docs/wiki/operations/development.md` — sezioni `state`, `build`, `test`, `runtime`, `deployment`, e il frontmatter (`description`, `sources`).
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md` — formato delle pagine, dei `sources` e dei marcatori di sezione.
+      - `Scripts/build-and-test.sh`, `Scripts/lint.sh`, `.github/workflows/ci.yml`, `.swiftlint.yml`, `.swift-format`.
+
+      ## Change
+      - Modifica solo `docs/wiki/operations/development.md`; `docs/wiki/index.md` e `docs/wiki/log.md` li aggiorna solo la CLI.
+      - Non-obiettivi: non toccare le parti sui banchi di `Spikes/`, che restano vere; non modificare a mano il blocco `review`, si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset operations/development`.
+      2. Frontmatter:
+         - `description`: deve dire che esiste la toolchain di prodotto, cioè il progetto Xcode sopra sette pacchetti SPM, il comando unico `Scripts/build-and-test.sh`, `Scripts/lint.sh` e la CI su GitHub Actions, accanto alle toolchain dei banchi sotto `Spikes/`;
+         - `sources`: aggiungi `iMAGESurfer.xcodeproj`, `Packages`, `Scripts`, `.github/workflows/ci.yml`, `.swiftlint.yml` e `.swift-format` con `role: implementation`.
+      3. Sezione `state`: sostituisci il paragrafo «Continua a non esistere alcuna toolchain per il prodotto…» con lo stato reale: progetto, pacchetti, script e pipeline esistenti, dove la pipeline copre solo lint, build, test e build dell'app.
+      4. Sezione `build`: aggiungi un blocco di comandi «dalla radice del repository»:
+         - `Scripts/build-and-test.sh`, il **comando unico** di AC-3, con le fasi `packages-build`, `packages-test`, `app-build`, `app-universal` e `all`;
+         - `Scripts/build-and-test.sh app-universal`, la **build universale** (AC-8, ADR-017): Release `arm64` + `x86_64`, verificata con `lipo -archs`, con il percorso `build/DerivedData/Build/Products/Release/iMAGE Surfer.app`;
+         - il controllo preliminare in `x86_64` sotto Rosetta, `swift test --package-path Packages/<Nome> --arch x86_64`, dichiarato come tale: non sostituisce l'hardware Intel;
+         - `Scripts/lint.sh`;
+         - il percorso dell'app prodotta, `build/DerivedData/Build/Products/Debug/iMAGE Surfer.app`.
+         Riscrivi il punto «Vincolo scoperto dall'ambiente»: i banchi si costruiscono ancora con i soli CLT, ma il prodotto richiede Xcode 16+ selezionato con `xcode-select`, perché `xcodebuild` e Swift Testing senza `unsafeFlags` lo richiedono. Aggiorna il punto su SwiftLint (si installa con `brew install swiftlint`; la configurazione è in `.swiftlint.yml` e `.swift-format`). Documenta la regola di `-warnings-as-errors` e la guardia delle dipendenze (NFR-S8). Aggiungi un punto **Architetture**: binario universale con macOS 15 come minimo, Apple Silicon come riferimento, API successive a macOS 15 solo dietro `if #available` con un'alternativa, Mac Intel del progetto per la revisione su hardware Intel (macOS 15+, rimozione dell'attributo di quarantena se l'app arriva via AirDrop). Collegati a [Binario universale, Apple Silicon come piattaforma di riferimento](/decisions/universal-binary-platform.md).
+      5. Sezione `test`: aggiungi le sette suite `<Nome>Tests` dei pacchetti di prodotto, eseguite da `Scripts/build-and-test.sh packages-test` e in CI. Lascia esplicito che XCUITest, lunga durata, iniezione di arresti e corpus malformato restano assenti.
+      6. Sezione `deployment`: la pipeline esiste in `.github/workflows/ci.yml`, su `push`, con tre job:
+         - `latest` su `xcode-27`: `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale`;
+         - `minimum` su `macos-15`, Xcode 16: build, test e build dell'app;
+         - `intel` su `macos-15-intel`: build, test e build dell'app in `x86_64` nativo.
+
+         Registra che `macos-15-intel` è l'ultimo runner Intel di GitHub, con un ritiro annunciato per il 2027, e che il piano di continuità del PRD (ADR-017) è un runner ospitato sul Mac Intel del progetto, non ancora configurato; il resto della pipeline del PRD (test di interfaccia, lunga durata, firma e `.dmg`) resta prescrizione. Correggi la frase «non contiene ancora né la pipeline descritta né codice applicativo».
+      7. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding di severità `error` su `operations/development`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status | jq -r '.data.items[] | select(.id=="operations/development") | .state'`
+      - Expect: `generated`.
+      - Run: `grep -n 'Scripts/build-and-test.sh' docs/wiki/operations/development.md`
+      - Expect: almeno una riga, nella sezione `build`.
+
+      ## Done
+      - [ ] AC-3 — il comando unico `Scripts/build-and-test.sh` è documentato in `operations/development`, con i prerequisiti (Xcode 16+, SwiftLint).
+      - [ ] AC-8 — la build universale e il controllo `x86_64` sotto Rosetta sono documentati; i tre job della CI e la scadenza del runner Intel sono registrati.
+      - [ ] La pagina non afferma più che mancano toolchain di prodotto e integrazione continua; `sources` cita i nuovi percorsi.
+      - [ ] `archetipo wiki status` riporta `operations/development` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-08
+    title: Wiki engineering/code-map - target applicativo, sette pacchetti scheletro e copertura dei nuovi confini
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-05
+    body: |-
+      ## Objective
+      La pagina `engineering/code-map` mappa fisicamente il target applicativo e i sette pacchetti scheletro e rappresenta nella `coverage` ogni confine restituito da `wiki inspect`. La pagina è `generated`.
+
+      ## Read
+      - `docs/wiki/engineering/code-map.md` — frontmatter (`description`, `sources`, `coverage`) e sezioni `domain-code`, `shared`, `unmapped`, `coverage`.
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md` § *Deterministic coverage*.
+      - L'output di `archetipo wiki --project-root /Users/gia/iMAGE_Surfer inspect` (`data.boundaries`, `data.capability_candidates`).
+
+      ## Change
+      - Modifica solo `docs/wiki/engineering/code-map.md`.
+      - Non-obiettivi: nessuna pagina `domains/*` nuova, perché i pacchetti non hanno logica di dominio; non modificare a mano il blocco `review`, si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset engineering/code-map`.
+      2. Esegui `archetipo wiki --project-root /Users/gia/iMAGE_Surfer inspect` e annota ogni elemento di `boundaries` e di `capability_candidates`.
+      3. `coverage`: mantieni `Spikes` `excluded`. Per ogni nuovo confine o candidato aggiungi una voce:
+         - `App`: `status: mapped`, `pages: [engineering/code-map]`;
+         - ogni confine o candidato sotto `Packages`: `status: partial`, `pages: [engineering/code-map]`, con la `note` «pacchetto scheletro con il solo marcatore del modulo e un test; la pagina di dominio nasce con la prima spec che vi aggiunge comportamento» (per `DesignSystem`: «primo componente condiviso `EmptyStateView`»);
+         - eventuali altri confini (per esempio `Scripts`): `status: mapped` con `note` sull'automazione.
+      4. `sources`: aggiungi `App`, `Packages`, `iMAGESurfer.xcodeproj`, `Scripts` e `.github/workflows/ci.yml` (`role: implementation`). `description`: oltre ai banchi esistono un target applicativo sottile e sette pacchetti di prodotto scheletro, senza logica di dominio.
+      5. Sezione `domain-code`: sostituisci «Non esistono punti di ingresso dell'applicazione…» e «continua a non esistere su disco». Aggiungi una riga per ognuno dei sette pacchetti (Dominio = nome del contesto del PRD; Logica = `Packages/<Nome>/Sources/<Nome>` con il solo marcatore; Test = `Packages/<Nome>/Tests/<Nome>Tests`; Pagina Wiki = `—`) e una riga per il target applicativo (UI e punto di ingresso: `App/iMAGESurferApp.swift`, `App/RootView.swift`). Dichiara che `Sidecar`, `Duplicates`, `Quality`, `FileOps` e `DurableState` non esistono ancora. Correggi l'elenco del PRD, che nella pagina riporta `IndexStore` e non `DerivedCache`/`DurableState`, allineandolo al PRD corrente.
+      6. Sezione `shared`: `DesignSystem.EmptyStateView`, usato da `App/RootView.swift`. Sezioni `unmapped` e `coverage`: aggiungi `Scripts/`, `.github/workflows/ci.yml` e le configurazioni di lint come automazione, e aggiorna il conteggio dei confini secondo l'output di `inspect`.
+      7. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`
+      - Expect: `ok: true`, nessun finding `error` (in particolare nessun confine o candidato privo di copertura).
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status | jq -r '.data.items[] | select(.id=="engineering/code-map") | .state'`
+      - Expect: `generated`.
+
+      ## Done
+      - [ ] AC-1 — la mappa del codice registra `App/` e i sette pacchetti con le loro suite.
+      - [ ] Ogni elemento di `wiki inspect` è rappresentato in `coverage`; la validazione `bootstrap` passa.
+      - [ ] `archetipo wiki status` riporta `engineering/code-map` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-09
+    title: Wiki overview - Stack e stato del repository con app SwiftUI, pacchetti di prodotto e CI
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      La pagina `overview` descrive lo stato reale del repository: un target applicativo SwiftUI, sette pacchetti di prodotto scheletro e una pipeline CI, accanto ai banchi. La pagina è `generated`.
+
+      ## Read
+      - `docs/wiki/overview.md` — frontmatter, sezione `stack` (paragrafo introduttivo e tabella «Stato nel repository»), sezione `scope` (*Nota sull'ancoraggio delle evidenze*).
+      - `App/iMAGESurferApp.swift`, `App/RootView.swift`, `Packages/*/Package.swift`, `.github/workflows/ci.yml`.
+
+      ## Change
+      - Modifica solo `docs/wiki/overview.md`.
+      - Non-obiettivi: non riscrivere `purpose` e `actors`, che restano intento del PRD; non dichiarare implementate funzioni di prodotto; non modificare a mano il blocco `review`, si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset overview`.
+      2. `sources`: aggiungi `App` e `Packages` con `role: implementation`. `description`: deve riflettere che esiste uno scheletro di prodotto senza funzioni.
+      3. Sezione `stack`, paragrafo introduttivo: sostituisci «il codice di prodotto continua a non esistere» con lo stato reale. Esiste lo scheletro (`iMAGESurfer.xcodeproj`, `App/`, sette pacchetti sotto `Packages/`), senza alcuna funzione di prodotto oltre alla finestra vuota «Nessuna cartella aperta».
+      4. Tabella, colonna «Stato nel repository»:
+         - Linguaggio: prodotto in Swift 6 a concorrenza completa, compilato con le diagnostiche promosse a errori;
+         - Piattaforma: prima di aggiornare la colonna, aggiorna la colonna «Tecnologia prescritta» al PRD 1.7, cioè «macOS 15+, binario universale (Apple Silicon e Intel)». Stato: target `MACOSX_DEPLOYMENT_TARGET = 15.0` con `ARCHS = $(ARCHS_STANDARD)`; build Release universale verificata con `lipo`; test in `x86_64` nativo nel job `intel` della CI. Le prestazioni su Intel non sono misurate (NFR-P13);
+         - Interfaccia: SwiftUI presente nella finestra dell'app (`WindowGroup`, `EmptyStateView` di `DesignSystem`), `NSCollectionView` ancora assente nel prodotto;
+         - Test: Swift Testing nelle sette suite dei pacchetti di prodotto, eseguite in CI (`.github/workflows/ci.yml`). XCUITest, lunga durata, iniezione di arresti e corpus malformato restano assenti dalla CI.
+         Lascia invariate le righe senza codice di prodotto: anteprime, visione, osservazione, identità, coordinamento, persistenza, XPC.
+      5. Sezione `scope`, *Nota sull'ancoraggio delle evidenze*: registra che le directory del codice di prodotto (`App`, `Packages`) si sono aggiunte come sorgenti, come la nota prevedeva.
+      6. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding `error` su `overview`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status | jq -r '.data.items[] | select(.id=="overview") | .state'`
+      - Expect: `generated`.
+      - Run: `grep -nE 'SwiftUI assente|codice di prodotto continua a non esistere' docs/wiki/overview.md`
+      - Expect: nessuna riga.
+
+      ## Done
+      - [ ] La tabella dello Stack e la descrizione corrispondono al repository (app SwiftUI, pacchetti, CI, binario universale); nessuna funzione di prodotto dichiarata come esistente.
+      - [ ] `archetipo wiki status` riporta `overview` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-10
+    title: Wiki architecture/context-map - punto di ingresso e pacchetti scheletro senza contesti risolti
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-05
+    body: |-
+      ## Objective
+      La pagina `architecture/context-map` non afferma più che mancano sorgenti di prodotto e punti di ingresso. Registra lo scheletro e lascia non risolto ogni contesto. La pagina è `generated`.
+
+      ## Read
+      - `docs/wiki/architecture/context-map.md` — riga ~23 («Nessun contesto delimitato…») e la tabella dei contesti (righe con «nessun codice di prodotto»).
+      - `Packages/*/Package.swift`, `App/iMAGESurferApp.swift`.
+
+      ## Change
+      - Modifica solo `docs/wiki/architecture/context-map.md`.
+      - Non-obiettivi: nessun contesto dichiarato risolto o delimitato da codice; nessuna modifica alle decisioni citate; non modificare a mano il blocco `review`, si usa `archetipo wiki reset`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset architecture/context-map`.
+      2. Riscrivi la frase «Non esistono sorgenti di prodotto, punti di ingresso dell'applicazione o schemi»: ora esistono un punto di ingresso (`App/iMAGESurferApp.swift`) e sette pacchetti scheletro (`Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache`, `DesignSystem`), con il solo marcatore del modulo. Nessun contesto è delimitato da comportamento, e non esistono schemi.
+      3. Nella tabella, per i contesti con un pacchetto omonimo, cambia «nessun codice di prodotto» in «pacchetto scheletro `Packages/<Nome>` senza logica», conservando il resto della cella (decisioni e misure dei cancelli). Per i contesti senza pacchetto lascia il testo com'è.
+      4. Aggiorna `description` del frontmatter, che deve restare vera: nessun contesto evidenziato da comportamento di prodotto, scheletro presente.
+      5. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`; scompare il warning `WIKI_EVIDENCE_CHANGED` della baseline su `architecture/context-map`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status | jq -r '.data.items[] | select(.id=="architecture/context-map") | .state'`
+      - Expect: `generated`.
+      - Run: `grep -n 'Non esistono sorgenti di prodotto' docs/wiki/architecture/context-map.md`
+      - Expect: nessuna riga.
+
+      ## Done
+      - [ ] La mappa dei contesti registra il punto di ingresso e i sette pacchetti scheletro, senza dichiarare risolto alcun contesto.
+      - [ ] `archetipo wiki status` riporta `architecture/context-map` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-11
+    title: Wiki decisions/universal-binary-platform - pagina di decisione di ADR-017 con la verifica di adozione
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      Esiste la pagina di decisione `decisions/universal-binary-platform` (`type: decision`, `decision_status: accepted`) che registra ADR-017 con contesto, decisione, alternative, conseguenze e verifica, appoggiata all'evidenza del repository. La pagina è `generated`.
+
+      ## Read
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md`, § *Architectural decisions*: frontmatter e i cinque marcatori obbligatori.
+      - `docs/wiki/decisions/work-admission-budget.md`: solo come modello di forma e di tono (un'introduzione, poi le sezioni `context`, `decision`, `alternatives`, `consequences`, `verification`).
+      - `docs/PRD.md`: ADR-017, NFR-P13, § *CI/CD & Deployment* e la nota della revisione 1.7, che sono la fonte delle motivazioni.
+      - Il corpo del piano di US-005, § *Decisioni architetturali*: alternative valutate e compromessi.
+      - `iMAGESurfer.xcodeproj/project.pbxproj` (`ARCHS`, `MACOSX_DEPLOYMENT_TARGET`), `Scripts/build-and-test.sh` (fase `app-universal`) e `.github/workflows/ci.yml` (job `latest`, `minimum`, `intel`).
+
+      ## Change
+      - Crea `docs/wiki/decisions/universal-binary-platform.md`.
+      - Non-obiettivi:
+        - nessuna modifica alle altre pagine `decisions/*`;
+        - nessuna affermazione di prestazioni su Intel, che non sono misurate;
+        - nessuna motivazione ricavata dalla forma del codice: le motivazioni vengono dal PRD 1.7 e dal piano.
+        - `index.md` e `log.md` li scrive solo la CLI.
+
+      ## Steps
+      1. Frontmatter:
+         ```yaml
+         type: decision
+         title: Binario universale, Apple Silicon come piattaforma di riferimento
+         description: ADR-017 dal PRD 1.7; un solo binario arm64 e x86_64 con macOS 15 come minimo, API successive solo dietro un controllo di disponibilità con alternativa, prestazioni su Intel non misurate e verifica su hardware Intel in CI
+         status: generated
+         decision_status: accepted
+         sources:
+           - path: docs/PRD.md
+             role: product-intent
+           - path: iMAGESurfer.xcodeproj/project.pbxproj
+             role: implementation
+           - path: Scripts/build-and-test.sh
+             role: verification
+           - path: .github/workflows/ci.yml
+             role: verification
+         ```
+      2. Corpo: titolo `# Binario universale, Apple Silicon come piattaforma di riferimento` e un paragrafo introduttivo che indica la fonte (ADR-017, PRD 1.7, 2026-12-16) e dichiara che la decisione **non è misurata** sulle prestazioni.
+      3. `<!-- archetipo:wiki section=context -->` `## Contesto`. Le forze in gioco:
+         - i Mac Intel sono ancora in uso, e macOS 26 è l'ultima versione che li supporta;
+         - le API più recenti arrivano solo su Apple Silicon;
+         - il PRD fino alla 1.6 prevedeva solo Apple Silicon;
+         - il cancello n°1 ha calibrato tutto su Apple M1 Pro.
+      4. `<!-- archetipo:wiki section=decision -->` `## Decisione`:
+         - un binario universale `arm64` + `x86_64` con macOS 15 come minimo;
+         - le API successive a macOS 15 si usano solo dietro `if #available`, con un'alternativa funzionante;
+         - `#if arch` è ammesso solo dove il motivo è l'architettura;
+         - Apple Silicon è la piattaforma su cui si calibrano i valori numerici.
+      5. `<!-- archetipo:wiki section=alternatives -->` `## Alternative`, ciascuna con il motivo dello scarto:
+         - solo Apple Silicon: esclude un pubblico ancora in uso;
+         - due binari separati: due distribuzioni da firmare e notarizzare;
+         - fermarsi alle API di macOS 26: rinuncia alle novità su Apple Silicon.
+      6. `<!-- archetipo:wiki section=consequences -->` `## Conseguenze`:
+         - positive: un solo `.dmg` e pubblico più ampio;
+         - negative: le alternative sono obbligatorie e vanno provate, la visione artificiale su Intel gira senza Neural Engine, i valori di prestazione su Intel sono ipotesi con fattore 1,5 (NFR-P13), il tempo di build Release raddoppia;
+         - operative: la CI ha tre job, `macos-15-intel` è l'ultimo runner Intel e sarà ritirato nel 2027, il piano di continuità è il Mac Intel del progetto come runner ospitato, e Rosetta non sostituisce l'hardware Intel.
+      7. `<!-- archetipo:wiki section=verification -->` `## Verifica`:
+         - `ARCHS = $(ARCHS_STANDARD)` e `MACOSX_DEPLOYMENT_TARGET = 15.0` nel progetto;
+         - la fase `app-universal` di `Scripts/build-and-test.sh`, che fallisce se `lipo -archs` non riporta entrambe le architetture;
+         - i job `latest` (passo `Build universale`), `minimum` e `intel` di `.github/workflows/ci.yml`, con l'`html_url` della prima esecuzione verde registrata in TASK-06.
+
+         Dichiara **non verificato**: le prestazioni su Intel (misura prevista dal PRD sul Mac Intel del progetto) e il comportamento delle alternative a `if #available`, che non esistono ancora.
+      8. `## Concetti collegati`: [Sviluppo e operatività](/operations/development.md), [PRD di iMAGE Surfer](/references/prd.md), [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md), che riguarda le stime calibrate su Apple Silicon.
+      9. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding `error` su `decisions/universal-binary-platform`, in particolare nessun marcatore mancante e nessuna fonte inesistente.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status | jq -r '.data.items[] | select(.id=="decisions/universal-binary-platform") | .state'`
+      - Expect: `generated`.
+      - Run: `grep -c 'archetipo:wiki section=' docs/wiki/decisions/universal-binary-platform.md`
+      - Expect: `5`.
+
+      ## Done
+      - [ ] La pagina `decisions/universal-binary-platform` esiste, con i cinque marcatori, `decision_status: accepted` e fonti presenti nel repository.
+      - [ ] AC-8: la sezione `verification` cita la fase `app-universal` e il passo `Build universale` della CI.
+      - [ ] AC-5: la sezione `verification` cita i job `minimum` e `intel`.
+      - [ ] Le prestazioni su Intel sono dichiarate non misurate (NFR-P13).
+      - [ ] `archetipo wiki status` riporta `decisions/universal-binary-platform` con `state: generated`.
+
+      ## Blockers
+      None.
+  - id: TASK-12
+    title: Verifica della Wiki - pagine richieste in generated e validazione bootstrap pulita
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+      - TASK-11
+    body: |-
+      ## Objective
+      Le quattro pagine da aggiornare e la nuova pagina di decisione sono `generated` e la Wiki supera la validazione `bootstrap` senza errori. Nessuna pagina fuori dal contratto risulta modificata.
+
+      ## Read
+      - Il blocco `wiki_impact` del piano (`update: [operations/development, engineering/code-map, overview, architecture/context-map]`, `create: [decisions/universal-binary-platform]`).
+
+      ## Change
+      - Nessun file. Se un controllo fallisce, la correzione va nel task Wiki che possiede la pagina (TASK-07…11).
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated operations/development engineering/code-map overview architecture/context-map decisions/universal-binary-platform`.
+      2. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`.
+      3. `git diff --name-only HEAD -- docs/wiki` (più i file non tracciati sotto `docs/wiki`, se presenti): i soli file ammessi sono le quattro pagine, `docs/wiki/decisions/universal-binary-platform.md`, `docs/wiki/index.md` e `docs/wiki/log.md`.
+
+      ## Verify
+      - Run: i tre comandi dei passi 1-3.
+      - Expect: passo 1 senza errore (nessun `E_CONFLICT`); passo 2 `ok: true` senza finding `error`; passo 3 solo i sette percorsi ammessi.
+
+      ## Done
+      - [ ] `operations/development`, `engineering/code-map`, `overview`, `architecture/context-map` e `decisions/universal-binary-platform` sono `generated`.
+      - [ ] La validazione `bootstrap` passa, con la copertura completa dei nuovi confini.
+      - [ ] Nessuna pagina fuori da `wiki_impact` è stata modificata.
+
+      ## Blockers
+      None.
+  - id: TASK-13
+    title: Gate finale - clone pulito, build universale, CI verde nei tre job sul commit di chiusura, tutti i task DONE
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-01
+      - TASK-02
+      - TASK-03
+      - TASK-04
+      - TASK-05
+      - TASK-06
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+      - TASK-11
+      - TASK-12
+    body: |-
+      ## Objective
+      Ogni criterio da AC-1 ad AC-8 è provato sul commit che chiude la spec: da un clone pulito in locale e dalla CI di GitHub. Solo dopo, e con tutti i task `DONE`, la spec può andare in revisione.
+
+      ## Read
+      - La *Mappa delle evidenze di accettazione* nel corpo del piano.
+      - Il Verify di TASK-05 e di TASK-06.
+
+      ## Change
+      - Nessun file di codice. Solo il commit finale su `main`, con la Wiki e ogni residuo, e il push, previa conferma.
+
+      ## Steps
+      1. Committa su `main` tutto il lavoro non ancora committato (pagine Wiki, compresa `docs/wiki/decisions/universal-binary-platform.md`, `docs/wiki/index.md`, `docs/wiki/log.md`), con messaggio `docs(US-005): pagine Wiki della toolchain di prodotto e decisione sul binario universale`. Verifica `git status --short`: non devono restare file della spec non committati (la directory `.vscode/`, preesistente e non tracciata, resta esclusa).
+      2. **Clone pulito (AC-3):** `D=$(mktemp -d) && git clone -q /Users/gia/iMAGE_Surfer "$D/s" && (cd "$D/s" && Scripts/lint.sh && Scripts/build-and-test.sh); echo "exit=$?"`, con un timeout di 1800 s: `all` comprende la build universale. Poi `rm -rf "$D"`.
+      3. **Prove locali:** ripeti i passi 2, 4, 5, 6, 7 e 8 di TASK-05 nell'albero di lavoro: concorrenza dichiarata, lint negativo, guardia delle dipendenze, contratto dell'app, binario universale con il suo controllo negativo, avvio `x86_64` sotto Rosetta.
+      4. **Wiki:** `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated operations/development engineering/code-map overview architecture/context-map decisions/universal-binary-platform` e `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`.
+      5. **CI (AC-5):** chiedi all'utente la conferma esplicita, poi `git push origin main`. Esegui i due comandi del Verify di TASK-06 sul nuovo `HEAD` e registra `html_url`.
+      6. Segna questo task `DONE` (`archetipo task done US-005 TASK-13` da `/Users/gia/iMAGE_Surfer`, o il comando equivalente che usa l'implementazione).
+      7. Ricarica la spec da `/Users/gia/iMAGE_Surfer`: `archetipo spec show US-005 | jq -r '.data.tasks[] | "\(.id) \(.status)"'`. Ogni riga deve essere `DONE`; se ne resta una `TODO`, fermati e non chiedere la revisione.
+      8. Solo allora `archetipo spec review US-005`.
+
+      ## Verify
+      - Run: i comandi dei passi 2-5 e 7.
+      - Expect:
+        - passo 2: `exit=0`, `Lint: nessuna violazione`, sette righe `Test run with N tests passed`, `==> app: build riuscita` e `==> app universale:` con `x86_64` e `arm64`;
+        - passo 3: gli stessi esiti di TASK-05 (lint 0, poi 1 con il percorso della sonda; guardia 1 sul manifest di prova, poi il manifest identico a HEAD; nessuna `UsageDescription`, processo vivo; `x86_64` e `arm64` con `minos 15.0`, poi `x86=1` sul binario solo `arm64`; `vivo` sotto Rosetta);
+        - passo 4: nessun `E_CONFLICT` e `ok: true`;
+        - passo 5: `success <html_url>` sul commit HEAD, con tre job `success`:
+          - `latest` con `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app` e `Build universale`, in quest'ordine;
+          - `minimum` e `intel` con `Build dei pacchetti`, `Test` e `Build dell'app`;
+          - `Toolchain` che stampa Xcode 27.x/`arm64`, Xcode 16.x/`arm64` e Xcode 16.x/`x86_64`;
+        - passo 7: 13 righe, tutte `DONE`.
+
+      ## Done
+      - [ ] AC-1 — struttura e sette suite verdi dal clone pulito.
+      - [ ] AC-2 — build pulita con le diagnostiche promosse a errori, nessuna diagnostica.
+      - [ ] AC-3 — `Scripts/build-and-test.sh` esce con 0 da un clone pulito ed è documentato in `operations/development`.
+      - [ ] AC-4 — `Scripts/lint.sh`: 0 sul pulito, diverso da 0 sulla sonda, con il file nominato.
+      - [ ] AC-5 — CI verde sul commit HEAD nei tre job, con i passi nell'ordine richiesto (`html_url` registrato).
+      - [ ] AC-6 — contratto dell'app verificato (titolo, nessuna chiave di permesso, avvio, anche in `x86_64` sotto Rosetta). La finestra «Nessuna cartella aperta» su Apple Silicon e sul Mac Intel dell'utente si osserva in revisione: indica nel commento di `spec review` il percorso dell'app Release universale da copiare sul Mac Intel.
+      - [ ] AC-7 — la guardia delle dipendenze respinge una dipendenza esterna; nessun pacchetto fa riferimento all'app.
+      - [ ] AC-8 — build Release universale `x86_64` + `arm64` con `minos 15.0` dal clone pulito e nel passo `Build universale` della CI.
+      - [ ] Tutti i task, compreso questo, sono `DONE` in `archetipo spec show US-005` prima di `archetipo spec review`.
+
+      ## Blockers
+      Il push su `origin/main` richiede la conferma esplicita dell'utente.
