@@ -223,6 +223,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.alessandro-giardina.iMAGESurfer";
 				PRODUCT_NAME = "iMAGE Surfer";
 				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 			};
 			name = Debug;
 		};
@@ -247,6 +248,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.alessandro-giardina.iMAGESurfer";
 				PRODUCT_NAME = "iMAGE Surfer";
 				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
 			};
 			name = Release;
 		};

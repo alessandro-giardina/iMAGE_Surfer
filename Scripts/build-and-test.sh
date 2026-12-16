@@ -9,7 +9,9 @@
 #   all             le quattro fasi in quest'ordine (predefinita)
 #
 # Ogni diagnostica del compilatore è un errore: -warnings-as-errors per i pacchetti,
-# SWIFT_TREAT_WARNINGS_AS_ERRORS=YES per l'app.
+# SWIFT_TREAT_WARNINGS_AS_ERRORS = YES nelle impostazioni del solo target applicativo. Non si passa
+# a riga di comando: Xcode 16 lo applicherebbe anche ai target dei pacchetti, che compila con
+# -suppress-warnings, e le due opzioni sono in conflitto.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -108,14 +110,13 @@ packages_test() {
 
 app_build() {
   run_xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
-    -derivedDataPath "$DERIVED" -quiet SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
+    -derivedDataPath "$DERIVED" -quiet build
   echo "==> app: build riuscita ($DERIVED/Build/Products/Debug/iMAGE Surfer.app)"
 }
 
 app_universal() {
   run_xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-    -derivedDataPath "$DERIVED" -quiet ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
-    SWIFT_TREAT_WARNINGS_AS_ERRORS=YES build
+    -derivedDataPath "$DERIVED" -quiet ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build
   local bin archs_found
   bin="$DERIVED/Build/Products/Release/iMAGE Surfer.app/Contents/MacOS/iMAGE Surfer"
   archs_found=$(lipo -archs "$bin")
