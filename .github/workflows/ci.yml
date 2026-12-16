@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+
+jobs:
+  latest:
+    name: Xcode più recente - lint, build, test, build universale
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          uname -m
+      - name: Installa SwiftLint
+        run: command -v swiftlint || brew install swiftlint
+      - name: Lint
+        run: Scripts/lint.sh
+      - name: Build dei pacchetti
+        run: Scripts/build-and-test.sh packages-build
+      - name: Test
+        run: Scripts/build-and-test.sh packages-test
+      - name: Build dell'app
+        run: Scripts/build-and-test.sh app-build
+      - name: Build universale
+        run: Scripts/build-and-test.sh app-universal
+
+  minimum:
+    name: Xcode 16 - build e test
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          uname -m
+      - name: Build dei pacchetti
+        run: Scripts/build-and-test.sh packages-build
+      - name: Test
+        run: Scripts/build-and-test.sh packages-test
+      - name: Build dell'app
+        run: Scripts/build-and-test.sh app-build
+
+  intel:
+    name: Intel x86_64 - build e test
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          uname -m
+      - name: Build dei pacchetti
+        run: Scripts/build-and-test.sh packages-build
+      - name: Test
+        run: Scripts/build-and-test.sh packages-test
+      - name: Build dell'app
+        run: Scripts/build-and-test.sh app-build

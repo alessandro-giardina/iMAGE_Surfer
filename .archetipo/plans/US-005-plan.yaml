@@ -166,7 +166,7 @@ tasks:
   - id: TASK-01
     title: Sette pacchetti SPM locali sotto Packages/ con marcatore di modulo, EmptyStateView e suite Swift Testing
     type: Impl
-    status: TODO
+    status: DONE
     body: |-
       ## Objective
       Esistono `Packages/Catalog`, `Packages/Metadata`, `Packages/Thumbnails`, `Packages/Work`, `Packages/Access`, `Packages/DerivedCache` e `Packages/DesignSystem`, ciascuno compilabile in Swift 6 e con una suite Swift Testing che passa; `DesignSystem` espone `EmptyStateView`.
@@ -247,10 +247,11 @@ tasks:
 
       ## Blockers
       None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+    ref: TASK-01
   - id: TASK-02
     title: iMAGESurfer.xcodeproj scritto a mano (formato Xcode 16) e target applicativo sottile sotto App/
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-01
     body: |-
@@ -318,10 +319,11 @@ tasks:
 
       ## Blockers
       None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+    ref: TASK-02
   - id: TASK-03
     title: Scripts/build-and-test.sh - comando unico a fasi con guardia delle dipendenze e diagnostiche come errori
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-02
     body: |-
@@ -367,10 +369,11 @@ tasks:
 
       ## Blockers
       None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+    ref: TASK-03
   - id: TASK-04
     title: Scripts/lint.sh con swift-format in modalità lint e SwiftLint, configurazioni .swift-format e .swiftlint.yml
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-02
     body: |-
@@ -434,10 +437,11 @@ tasks:
 
       ## Blockers
       None. Prerequisito d'ambiente soddisfatto il 2026-12-16: Xcode 27.3 selezionato, SwiftLint 0.65.1 installato.
+    ref: TASK-04
   - id: TASK-05
     title: Prove locali di accettazione - build pulita, controlli negativi di lint e dipendenze, contratto dell'app
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-03
       - TASK-04
@@ -480,6 +484,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-05
   - id: TASK-06
     title: .github/workflows/ci.yml - tre job a ogni push (Xcode più recente, Xcode 16, runner Intel) e prima esecuzione verde
     type: Impl
@@ -605,6 +610,7 @@ tasks:
 
       ## Blockers
       Il push su `origin/main` è un'azione esterna: serve la conferma esplicita dell'utente prima di ogni push.
+    ref: TASK-06
   - id: TASK-07
     title: Wiki operations/development - toolchain di prodotto, comando unico di build e test, lint e CI
     type: Impl
@@ -662,6 +668,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-07
   - id: TASK-08
     title: Wiki engineering/code-map - target applicativo, sette pacchetti scheletro e copertura dei nuovi confini
     type: Impl
@@ -706,6 +713,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-08
   - id: TASK-09
     title: Wiki overview - Stack e stato del repository con app SwiftUI, pacchetti di prodotto e CI
     type: Impl
@@ -751,6 +759,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-09
   - id: TASK-10
     title: Wiki architecture/context-map - punto di ingresso e pacchetti scheletro senza contesti risolti
     type: Impl
@@ -790,6 +799,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-10
   - id: TASK-11
     title: Wiki decisions/universal-binary-platform - pagina di decisione di ADR-017 con la verifica di adozione
     type: Impl
@@ -878,6 +888,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-11
   - id: TASK-12
     title: Verifica della Wiki - pagine richieste in generated e validazione bootstrap pulita
     type: Test
@@ -914,6 +925,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-12
   - id: TASK-13
     title: Gate finale - clone pulito, build universale, CI verde nei tre job sul commit di chiusura, tutti i task DONE
     type: Test
@@ -977,3 +989,4 @@ tasks:
 
       ## Blockers
       Il push su `origin/main` richiede la conferma esplicita dell'utente.
+    ref: TASK-13

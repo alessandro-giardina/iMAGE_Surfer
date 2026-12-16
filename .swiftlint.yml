@@ -1,0 +1,10 @@
+included:
+  - App
+  - Packages
+excluded:
+  - Packages/*/.build
+disabled_rules:
+  - trailing_comma # in conflitto con swift-format, che aggiunge la virgola finale nelle liste su più righe
+line_length:
+  warning: 100
+  ignores_comments: true
