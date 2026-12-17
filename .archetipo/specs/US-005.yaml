@@ -8,7 +8,7 @@ priority: HIGH
 points: 5
 status: IN PROGRESS
 scope: MVP
-body: |-
+body: |
   Come sviluppatore di iMAGE Surfer,
   voglio un target applicativo Xcode sottile sopra pacchetti SPM locali, compilato in Swift 6 con concorrenza stretta come binario universale Apple Silicon e Intel, e verificato a ogni push da una pipeline di integrazione continua,
   così che ogni specifica della Tappa 1 si innesti nella struttura già decisa dal PRD e trovi lint, build e test già verdi su entrambe le architetture, invece di scoprire la toolchain a metà dell'epica.
@@ -38,6 +38,12 @@ body: |-
   - `operations/development` - oggi solo toolchain SwiftPM dei banchi dei cancelli, nessuna toolchain di prodotto né integrazione continua
   - `engineering/code-map` - mappa dei domini vuota, tutto il codice sta sotto `Spikes/`
   - `references/prd` - Project Structure, Development Environment, CI/CD & Deployment, NFR-S8, ADR-017 e NFR-P13 (revisione 1.7)
+
+  ## Rework Feedback
+
+  <!-- Added by request-changes. archetipo-plan converts each item into a Fix task. -->
+
+  - **docs/wiki/decisions/universal-binary-platform.md:82** — La frase «Nessuna esecuzione verde dei tre job è ancora registrata.» non è più vera: l'esecuzione GitHub Actions 49845175099 sul commit 5e44b2c è verde in tutti e tre i job (latest su xcode-27 con Lint, Build dei pacchetti, Test, Build dell'app e Build universale; minimum su macos-15 con Xcode 16; intel su macos-15-intel), tutti i passi success. Aggiornare il punto CI della sezione Verifica: i job minimum e intel non sono più solo «previsti», e va registrata l'esecuzione verde come evidenza di adozione. Va riportato anche che l'avvio sul Mac Intel (AC-6) resta un'osservazione manuale della revisione. Poi riportare la pagina in generated con validazione bootstrap pulita. Nessun altro cambiamento richiesto: il resto dell'incremento e le altre quattro pagine Wiki sono stati giudicati pronti.
 history:
   - status: TODO
     at: "2026-12-03T08:30:15Z"
@@ -45,3 +51,11 @@ history:
     at: "2026-12-03T12:12:28Z"
   - status: IN PROGRESS
     at: "2026-12-16T15:20:24Z"
+  - status: REVIEW
+    at: "2026-12-17T10:07:44Z"
+  - status: TODO
+    at: "2026-12-17T10:41:17Z"
+  - status: PLANNED
+    at: "2026-12-17T10:46:10Z"
+  - status: IN PROGRESS
+    at: "2026-12-17T10:54:44Z"

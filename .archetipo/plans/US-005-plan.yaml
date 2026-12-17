@@ -162,6 +162,41 @@ body: |-
   - `decisions/recoverable-file-batches` — nessun impatto: nessuna operazione su file nello scheletro.
 
   _Piano generato con ARchetipo Planning — 2026-12-03, rivisto il 2026-12-16_
+
+  ---
+
+  ## Rilavorazione del 2026-12-17
+
+  **Feedback della revisione.** La revisione del 2026-12-17 ha giudicato pronti l'incremento e quattro delle cinque pagine Wiki richieste. Ha chiesto una sola correzione, ancorata a `docs/wiki/decisions/universal-binary-platform.md:82`: la sezione Verifica dice «**Nessuna esecuzione verde dei tre job è ancora registrata.**» e descrive i job `minimum` e `intel` come solo «previsti». Non è più vero: l'esecuzione GitHub Actions `49845175099` sul commit `5e44b2c` è verde in tutti e tre i job, con ogni passo `success`:
+
+  - `latest` su `xcode-27`: Lint, Build dei pacchetti, Test, Build dell'app, Build universale;
+  - `minimum` su `macos-15`, con Xcode 16;
+  - `intel` su `macos-15-intel`.
+
+  La pagina era stata scritta prima di quell'esecuzione e non poteva citarla.
+
+  **Soluzione.** Il cambiamento è solo di contenuto, nella sezione `verification` della pagina di decisione. Il punto CI registra l'esecuzione verde come evidenza di adozione, con il numero dell'esecuzione, il commit e i tre job. «Non verificato» aggiunge che l'avvio dell'app su un Mac Intel reale (AC-6) resta un'osservazione manuale della revisione.
+
+  Non cambiano:
+  - frontmatter, fonti, marcatori, contesto, decisione, alternative e conseguenze;
+  - le altre quattro pagine (`operations/development`, `engineering/code-map`, `overview`, `architecture/context-map`), giudicate pronte;
+  - il codice;
+  - `wiki_impact`, che resta quello del piano. La pagina era già in `create`, e il nuovo task Fix la nomina esplicitamente.
+
+  La pagina oggi è `generated` e non è mai stata approvata. Il task comincia comunque con `archetipo wiki reset`, che è idempotente, così lo stato finale non dipende da quello di partenza.
+
+  **Commit di chiusura e CI.** La correzione produce un nuovo commit su `main`. AC-5 chiede la CI verde sul commit che chiude la spec, quindi il gate della rilavorazione rifà il push, previa conferma esplicita dell'utente, e rilegge via API l'esecuzione sul nuovo `HEAD`. La correzione tocca solo Markdown, quindi il resto dell'evidenza locale (clone pulito, lint, build universale) resta valido. Il gate ripete solo i controlli Wiki e la lettura della CI.
+
+  ### Baseline della rilavorazione
+
+  Misurata il 2026-12-17 in `/Users/gia/iMAGE_Surfer`, `HEAD` `5e44b2c`, già su `origin/main`.
+
+  | Controllo | Esito |
+  |---|---|
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` | 5 `generated` (le cinque pagine richieste, compresa `decisions/universal-binary-platform`), 6 `reviewed`, nessuna `stale`, `attention` o `evidence-changed` |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap` | `ok: true`, 11 pagine, nessun finding |
+  | API GitHub `actions/runs?head_sha=5e44b2c…` | esecuzione `49845175099`, `completed` `success`; tre job `success` con tutti i passi `success` |
+  | `grep -n 'Nessuna esecuzione verde' docs/wiki/decisions/universal-binary-platform.md` | riga 82, la frase da correggere |
 tasks:
   - id: TASK-01
     title: Sette pacchetti SPM locali sotto Packages/ con marcatore di modulo, EmptyStateView e suite Swift Testing
@@ -488,7 +523,7 @@ tasks:
   - id: TASK-06
     title: .github/workflows/ci.yml - tre job a ogni push (Xcode più recente, Xcode 16, runner Intel) e prima esecuzione verde
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-05
     body: |-
@@ -614,7 +649,7 @@ tasks:
   - id: TASK-07
     title: Wiki operations/development - toolchain di prodotto, comando unico di build e test, lint e CI
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-06
     body: |-
@@ -717,7 +752,7 @@ tasks:
   - id: TASK-09
     title: Wiki overview - Stack e stato del repository con app SwiftUI, pacchetti di prodotto e CI
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-06
     body: |-
@@ -803,7 +838,7 @@ tasks:
   - id: TASK-11
     title: Wiki decisions/universal-binary-platform - pagina di decisione di ADR-017 con la verifica di adozione
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-06
     body: |-
@@ -892,7 +927,7 @@ tasks:
   - id: TASK-12
     title: Verifica della Wiki - pagine richieste in generated e validazione bootstrap pulita
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-07
       - TASK-08
@@ -929,7 +964,7 @@ tasks:
   - id: TASK-13
     title: Gate finale - clone pulito, build universale, CI verde nei tre job sul commit di chiusura, tutti i task DONE
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-01
       - TASK-02
@@ -990,3 +1025,108 @@ tasks:
       ## Blockers
       Il push su `origin/main` richiede la conferma esplicita dell'utente.
     ref: TASK-13
+  - id: TASK-14
+    title: Fix Wiki decisions/universal-binary-platform - sezione Verifica con l'esecuzione CI verde nei tre job
+    type: Fix
+    status: DONE
+    dependencies:
+      - TASK-13
+    body: |-
+      ## Objective
+      Correggere la sezione `verification` della pagina `decisions/universal-binary-platform`: oggi dice che nessuna esecuzione verde è registrata, e deve citare l'esecuzione GitHub Actions `49845175099` sul commit `5e44b2c`, verde nei tre job. La pagina deve restare `generated` con validazione bootstrap pulita.
+
+      Origine: commento della revisione su `docs/wiki/decisions/universal-binary-platform.md:82`.
+
+      ## Read
+      - `docs/wiki/decisions/universal-binary-platform.md`, sezione `<!-- archetipo:wiki section=verification -->`:
+        - il punto `- **CI:**` (riga 82);
+        - l'elenco «**Non verificato:**» che lo segue.
+      - `.github/workflows/ci.yml`: i nomi dei job (`latest`, `minimum`, `intel`) e dei passi, da citare esattamente.
+
+      ## Change
+      - `docs/wiki/decisions/universal-binary-platform.md`, **solo** la sezione `verification`:
+        - riscrivere il punto `- **CI:**`;
+        - aggiungere un punto all'elenco «Non verificato».
+      - Non toccare: frontmatter (`sources`, `description`, `decision_status`, `status`), i marcatori di sezione, le altre sezioni, le altre pagine Wiki, il codice.
+      - Non modificare a mano il blocco `review`: si usa `archetipo wiki reset`.
+      - Non modificare a mano `docs/wiki/index.md` né `docs/wiki/log.md`.
+
+      ## Steps
+      1. Da `/Users/gia/iMAGE_Surfer`: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset decisions/universal-binary-platform`.
+      2. Sostituisci l'intero punto `- **CI:** …` con questo testo:
+         `- **CI:** in `.github/workflows/ci.yml` il passo `Build universale` del job `latest` ripete la stessa fase; il job `minimum` compila e prova tutto con Xcode 16; il job `intel` esegue build dei pacchetti, test e build dell'app in `x86_64` nativo su hardware Intel. L'esecuzione GitHub Actions `49845175099` (https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/49845175099) sul commit `5e44b2c` è **verde in tutti e tre i job**, con ogni passo `success`: `latest` su `xcode-27` (Lint, Build dei pacchetti, Test, Build dell'app, Build universale), `minimum` su `macos-15` con Xcode 16, `intel` su `macos-15-intel`.`
+      3. Nell'elenco «**Non verificato:**» aggiungi come primo punto:
+         `- l'**avvio dell'app su un Mac Intel reale** (AC-6 di US-005): il job `intel` compila e prova i pacchetti su hardware Intel ma non avvia l'app, quindi la finestra su Intel resta un'osservazione manuale della revisione;`
+      4. Rileggi la sezione: non deve più comparire la parola «previsto» riferita ai job, né la frase «Nessuna esecuzione verde».
+
+      ## Verify
+      - Run: `grep -c 'Nessuna esecuzione verde' docs/wiki/decisions/universal-binary-platform.md`
+      - Expect: `0`.
+      - Run: `grep -c '49845175099' docs/wiki/decisions/universal-binary-platform.md`
+      - Expect: `1` o più.
+      - Run: `grep -c 'archetipo:wiki section=' docs/wiki/decisions/universal-binary-platform.md`
+      - Expect: `5`, come prima.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status | jq -r '.data.items[] | select(.id=="decisions/universal-binary-platform") | .state'`
+      - Expect: `generated`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`
+      - Expect: `ok: true`, nessun finding, come nella baseline.
+      - Run: `git diff --stat`
+      - Expect: `docs/wiki/decisions/universal-binary-platform.md` è l'unico file non di backlog modificato.
+
+      ## Done
+      - [ ] Il feedback della revisione su `docs/wiki/decisions/universal-binary-platform.md:82` è risolto: la frase sull'assenza di esecuzioni verdi non c'è più.
+      - [ ] AC-5: la sezione `verification` cita l'esecuzione `49845175099` sul commit `5e44b2c`, verde nei tre job `latest`, `minimum` e `intel`.
+      - [ ] AC-6: «Non verificato» dichiara che l'avvio dell'app su un Mac Intel reale è un'osservazione manuale della revisione.
+      - [ ] AC-8: il punto CI continua a citare il passo `Build universale` del job `latest`.
+      - [ ] La pagina riporta `state: generated` in `archetipo wiki status` e `validate --profile bootstrap` è pulita.
+
+      ## Blockers
+      None.
+    ref: TASK-14
+  - id: TASK-15
+    title: Gate della rilavorazione - Wiki pulita, commit e push su main, CI verde nei tre job sul nuovo HEAD, tutti i task DONE
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-14
+    body: |-
+      ## Objective
+      Provare che la correzione chiude il feedback senza regressioni, e che il nuovo commit di chiusura ha la CI verde nei tre job (AC-5). Solo dopo, con tutti i 15 task `DONE`, la spec torna in revisione.
+
+      ## Read
+      - Il Verify di TASK-14.
+      - Il Verify di TASK-06 nel piano: i comandi API GitHub per leggere l'esecuzione e i suoi job.
+      - La sezione *Rilavorazione del 2026-12-17* nel corpo del piano.
+
+      ## Change
+      - Nessun file di codice né di Wiki oltre a quanto fatto in TASK-14.
+      - Solo il commit della correzione su `main` (si committa direttamente su `main`, senza feature branch) e il push, previa conferma esplicita dell'utente.
+
+      ## Steps
+      1. Da `/Users/gia/iMAGE_Surfer`: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated operations/development engineering/code-map overview architecture/context-map decisions/universal-binary-platform` e `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`.
+      2. `git diff --name-only -- . ':!.archetipo'`: l'unico file deve essere `docs/wiki/decisions/universal-binary-platform.md`. Se compaiono altri file, fermati e riportalo.
+      3. Committa su `main` la pagina e i file di backlog modificati sotto `.archetipo/` (spec e piano), con messaggio `docs(US-005): Verifica della decisione sul binario universale con la CI verde`. `git status --short` non deve mostrare file della spec non committati; la directory `.vscode/` non tracciata resta esclusa.
+      4. Chiedi all'utente la conferma esplicita del push, poi `git push origin main`.
+      5. Esegui sul nuovo `HEAD` i due comandi del Verify di TASK-06 (attesa dell'esecuzione con `head_sha`, poi elenco dei job e dei passi). Registra `html_url`.
+      6. Segna questo task `DONE` con `archetipo task done US-005 TASK-15`, da `/Users/gia/iMAGE_Surfer` (TASK-14 deve già essere `DONE`).
+      7. Ricarica la spec da `/Users/gia/iMAGE_Surfer`: `archetipo spec show US-005 | jq -r '.data.tasks[] | "\(.id) \(.status)"'`. Devono esserci 15 righe, tutte `DONE`. Se ne resta una `TODO`, fermati e non chiedere la revisione.
+      8. Solo allora `archetipo spec review US-005`.
+
+      ## Verify
+      - Run: i comandi dei passi 1, 2, 5 e 7.
+      - Expect:
+        - passo 1: `status` termina con successo e le cinque pagine sono `generated`; `validate --profile bootstrap` riporta `ok: true` senza finding, come nella baseline;
+        - passo 2: un solo file, la pagina di decisione;
+        - passo 5: la prima riga è `success https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/<id>`, con tre blocchi `==` tutti `success`. In `latest`: Lint, Build dei pacchetti, Test, Build dell'app e Build universale `success`. In `minimum` e `intel`: Build dei pacchetti, Test e Build dell'app `success`;
+        - passo 7: 15 righe `DONE`.
+
+      ## Done
+      - [ ] Il feedback della revisione è chiuso: TASK-14 `DONE` e la pagina `decisions/universal-binary-platform` è `generated` e pulita.
+      - [ ] AC-5: l'esecuzione CI sul nuovo `HEAD`, cioè il commit che chiude la spec, è verde nei tre job; il suo `html_url` è riportato.
+      - [ ] AC-8: il passo `Build universale` del job `latest` è `success` sul nuovo `HEAD`.
+      - [ ] Nessun file fuori dalla pagina di decisione e dai file di backlog è cambiato rispetto a `5e44b2c`, quindi le evidenze locali di AC-1, AC-2, AC-3, AC-4, AC-6 e AC-7 restano valide.
+      - [ ] `archetipo spec show US-005` mostra tutti i 15 task `DONE` prima di `archetipo spec review US-005`.
+
+      ## Blockers
+      - Il push su `origin/main` è un'azione esterna e richiede la conferma esplicita dell'utente al passo 4.
+    ref: TASK-15

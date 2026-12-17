@@ -79,10 +79,11 @@ L'adozione è verificata da US-005:
 
 - **Progetto:** `iMAGESurfer.xcodeproj/project.pbxproj` dichiara `ARCHS = "$(ARCHS_STANDARD)"` e `MACOSX_DEPLOYMENT_TARGET = 15.0`, con `ONLY_ACTIVE_ARCH = YES` solo in Debug; nessuna impostazione per architettura e nessun `EXCLUDED_ARCHS`.
 - **Build universale:** la fase `app-universal` di `Scripts/build-and-test.sh` compila l'app in Release per `arm64 x86_64` ed esce con 1 se `lipo -archs` sull'eseguibile non riporta entrambe le architetture. In locale `vtool -show-build` riporta `minos 15.0` per entrambe, e un controllo negativo su un binario solo `arm64` conferma che l'oracolo lo respinge.
-- **CI:** in `.github/workflows/ci.yml` il passo `Build universale` del job `latest` ripete la stessa fase; il job `minimum` è previsto per compilare e provare tutto con Xcode 16; il job `intel` per eseguire build dei pacchetti, test e build dell'app in `x86_64` nativo su hardware Intel. **Nessuna esecuzione verde dei tre job è ancora registrata.**
+- **CI:** in `.github/workflows/ci.yml` il passo `Build universale` del job `latest` ripete la stessa fase; il job `minimum` compila e prova tutto con Xcode 16; il job `intel` esegue build dei pacchetti, test e build dell'app in `x86_64` nativo su hardware Intel. L'esecuzione GitHub Actions `49845175099` (https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/49845175099) sul commit `5e44b2c` è **verde in tutti e tre i job**, con ogni passo `success`: `latest` su `xcode-27` (Lint, Build dei pacchetti, Test, Build dell'app, Build universale), `minimum` su `macos-15` con Xcode 16, `intel` su `macos-15-intel`.
 
 **Non verificato:**
 
+- l'**avvio dell'app su un Mac Intel reale** (AC-6 di US-005): il job `intel` compila e prova i pacchetti su hardware Intel ma non avvia l'app, quindi la finestra su Intel resta un'osservazione manuale della revisione;
 - le **prestazioni su Intel**, che il PRD prevede di misurare ripetendo il banco del cancello n°1 sul Mac Intel del progetto;
 - il comportamento delle **alternative a `if #available`**, che non esistono ancora: lo scheletro non usa API successive a macOS 15.
 
