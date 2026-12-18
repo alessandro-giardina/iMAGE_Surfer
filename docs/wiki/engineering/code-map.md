@@ -14,6 +14,8 @@ sources:
       role: implementation
     - path: .github/workflows/ci.yml
       role: implementation
+    - path: .github/workflows/full.yml
+      role: implementation
     - path: Spikes/01-scale-memory
       role: implementation
     - path: Spikes/02-fsevents-identity
@@ -83,7 +85,8 @@ Automazione e configurazione di sviluppo, introdotte con US-005, che non sono co
 
 - `Scripts/build-and-test.sh` — il comando unico di build e test, con la guardia delle dipendenze;
 - `Scripts/lint.sh`, con le configurazioni `.swift-format` e `.swiftlint.yml`;
-- `.github/workflows/ci.yml` — la pipeline di integrazione continua, che richiama gli stessi script;
+- `.github/workflows/ci.yml` — il job a ogni push di codice, su runner Intel, che richiama gli stessi script;
+- `.github/workflows/full.yml` — la pipeline completa a tre job, su avvio manuale, ogni settimana e sui tag di versione (US-029);
 - `iMAGESurfer.xcodeproj` — il progetto scritto a mano, con lo schema condiviso `iMAGESurfer`.
 
 Il loro uso è descritto in [Sviluppo e operatività](/operations/development.md).
@@ -142,7 +145,7 @@ Il resto del repository è documentazione di prodotto e configurazione di proces
 
 Aree dichiarate come non ispezionate dallo strumento: `Packages` e `Spikes`, di cui viene letto solo un campione rappresentativo dei file. Esclusioni riportate: metadati del repository, directory di dipendenze e build, radice della Wiki configurata.
 
-La pagina era ancorata alla radice del progetto perché la sua affermazione centrale era l'assenza di codice; comparsi i banchi, l'ancoraggio è passato alle loro directory, più `docs` per la documentazione. Con US-005 si aggiungono le directory del codice di prodotto, `App` e `Packages`, e quelle dell'automazione, `Scripts` e `.github/workflows/ci.yml`, insieme a `iMAGESurfer.xcodeproj`: un pacchetto nuovo sotto `Packages/` rende la pagina interessata senza modificare le fonti.
+La pagina era ancorata alla radice del progetto perché la sua affermazione centrale era l'assenza di codice; comparsi i banchi, l'ancoraggio è passato alle loro directory, più `docs` per la documentazione. Con US-005 si aggiungono le directory del codice di prodotto, `App` e `Packages`, e quelle dell'automazione, `Scripts` e `.github/workflows/ci.yml`, insieme a `iMAGESurfer.xcodeproj`: un pacchetto nuovo sotto `Packages/` rende la pagina interessata senza modificare le fonti. Con US-029 si aggiunge `.github/workflows/full.yml`.
 
 ## Concetti collegati
 

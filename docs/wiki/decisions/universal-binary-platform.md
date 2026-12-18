@@ -1,7 +1,7 @@
 ---
 type: decision
 title: Binario universale, Apple Silicon come piattaforma di riferimento
-description: ADR-017 dal PRD 1.7; un solo binario arm64 e x86_64 con macOS 15 come minimo, API successive solo dietro un controllo di disponibilità con alternativa, prestazioni su Intel non misurate e verifica su hardware Intel in CI
+description: ADR-017 dal PRD 1.7; un solo binario arm64 e x86_64 con macOS 15 come minimo, API successive solo dietro un controllo di disponibilità con alternativa, prestazioni su Intel non misurate e verifica su hardware Intel con un job a ogni push di codice, più i tre job completi su richiesta, ogni settimana e sui tag
 status: generated
 decision_status: accepted
 sources:
@@ -12,6 +12,8 @@ sources:
     - path: Scripts/build-and-test.sh
       role: verification
     - path: .github/workflows/ci.yml
+      role: verification
+    - path: .github/workflows/full.yml
       role: verification
 ---
 # Binario universale, Apple Silicon come piattaforma di riferimento
@@ -66,7 +68,8 @@ Ambito: l'intera applicazione e ogni spec successiva, perché la decisione fissa
 
 **Operative.**
 
-- La CI ha tre job: l'Xcode più recente con la build universale, Xcode 16 come versione minima e un runner Intel con i test in `x86_64` nativo (vedi [Sviluppo e operatività](/operations/development.md)).
+- A ogni push di codice la CI esegue **un solo job** su `macos-15-intel` con Xcode 16: lint, build dei pacchetti, test in `x86_64` nativo, build dell'app e build universale; un push di sola documentazione non avvia nulla. I **tre job completi** — l'Xcode più recente con la build universale, Xcode 16 su Apple Silicon e Intel — girano su avvio manuale, ogni settimana e sui tag di versione. L'Xcode più recente a ogni cambiamento è coperto dalla verifica locale prima del push (vedi [Sviluppo e operatività](/operations/development.md)). Decisione dell'utente del 2026-12-18, PRD 1.8, spec US-029.
+- Motivo e alternative: i tre job a ogni push, come in US-005, sono scartati perché i runner Apple Silicon restavano in coda fino all'annullamento (tre esecuzioni su quattro, una sola verde dopo 4 tentativi in 18 ore); un solo job Apple Silicon a ogni push è scartato perché soffre la stessa coda e perderebbe `x86_64` e Xcode 16; un runner ospitato sul Mac Intel resta il piano di continuità. Costo accettato: a ogni push l'Xcode più recente e Xcode 16 su Apple Silicon non girano in CI.
 - `macos-15-intel` è l'ultimo runner Intel di GitHub, con un ritiro annunciato per il 2027. Il piano di continuità è un runner ospitato sul Mac Intel del progetto, non ancora configurato.
 - L'emulazione Rosetta su Apple Silicon serve solo come controllo preliminare: **non sostituisce l'hardware Intel**.
 - La revisione su Intel richiede di copiare l'app sul Mac Intel del progetto; l'app firmata ad hoc può essere bloccata da Gatekeeper se arriva con l'attributo di quarantena.
@@ -75,20 +78,23 @@ Ambito: l'intera applicazione e ogni spec successiva, perché la decisione fissa
 
 ## Verifica
 
-L'adozione è verificata da US-005:
+L'adozione è verificata da US-005 e, per la pipeline attuale, da US-029:
 
 - **Progetto:** `iMAGESurfer.xcodeproj/project.pbxproj` dichiara `ARCHS = "$(ARCHS_STANDARD)"` e `MACOSX_DEPLOYMENT_TARGET = 15.0`, con `ONLY_ACTIVE_ARCH = YES` solo in Debug; nessuna impostazione per architettura e nessun `EXCLUDED_ARCHS`.
 - **Build universale:** la fase `app-universal` di `Scripts/build-and-test.sh` compila l'app in Release per `arm64 x86_64` ed esce con 1 se `lipo -archs` sull'eseguibile non riporta entrambe le architetture. In locale `vtool -show-build` riporta `minos 15.0` per entrambe, e un controllo negativo su un binario solo `arm64` conferma che l'oracolo lo respinge.
-- **CI:** in `.github/workflows/ci.yml` il passo `Build universale` del job `latest` ripete la stessa fase; il job `minimum` compila e prova tutto con Xcode 16; il job `intel` esegue build dei pacchetti, test e build dell'app in `x86_64` nativo su hardware Intel. L'esecuzione GitHub Actions `49845175099` (https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/49845175099) sul commit `5e44b2c` è **verde in tutti e tre i job**, con ogni passo `success`: `latest` su `xcode-27` (Lint, Build dei pacchetti, Test, Build dell'app, Build universale), `minimum` su `macos-15` con Xcode 16, `intel` su `macos-15-intel`.
+- **CI:** con la pipeline di US-005, in `.github/workflows/ci.yml` il passo `Build universale` del job `latest` ripete la stessa fase; il job `minimum` compila e prova tutto con Xcode 16; il job `intel` esegue build dei pacchetti, test e build dell'app in `x86_64` nativo su hardware Intel. L'esecuzione GitHub Actions `49845175099` (https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/49845175099) sul commit `5e44b2c` è **verde in tutti e tre i job**, con ogni passo `success`: `latest` su `xcode-27` (Lint, Build dei pacchetti, Test, Build dell'app, Build universale), `minimum` su `macos-15` con Xcode 16, `intel` su `macos-15-intel`.
+- **CI a ogni push (US-029):** l'esecuzione `CI` [50331168816](https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/50331168816) sul commit `83a9078` è **verde** con un solo job, `Intel x86_64 con Xcode 16 - lint, build, test, build universale`, su `macos-15-intel`: `Toolchain` (che pretende `Xcode 16.` e `x86_64`), `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app` e `Build universale` tutti `success`, quindi `lipo -archs` riporta `x86_64 arm64`; durata 6 min 20 s dalla creazione dell'esecuzione, attesa del runner compresa (12 s). L'esecuzione [50331112363](https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/50331112363) del commit precedente `4ae265a` è `cancelled` per effetto di quel push.
+- **Pipeline completa avviata a mano (US-029):** l'esecuzione `CI completa` [50336556809](https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/50336556809), evento `workflow_dispatch` su `main` al commit `83a9078`, è **verde in tutti e tre i job**, ogni passo `success`: `Xcode più recente - lint, build, test, build universale` su `xcode-27`, `success`; `Xcode 16 - build e test` su `macos-15`, `success`; `Intel x86_64 con Xcode 16 - lint, build, test, build universale` su `macos-15-intel`, `success`. Nessun job annullato per mancanza di runner; i due job Apple Silicon hanno atteso un runner circa 5 minuti.
 
 **Non verificato:**
 
 - l'**avvio dell'app su un Mac Intel reale** (AC-6 di US-005): il job `intel` compila e prova i pacchetti su hardware Intel ma non avvia l'app, quindi la finestra su Intel resta un'osservazione manuale della revisione;
 - le **prestazioni su Intel**, che il PRD prevede di misurare ripetendo il banco del cancello n°1 sul Mac Intel del progetto;
-- il comportamento delle **alternative a `if #available`**, che non esistono ancora: lo scheletro non usa API successive a macOS 15.
+- il comportamento delle **alternative a `if #available`**, che non esistono ancora: lo scheletro non usa API successive a macOS 15;
+- le esecuzioni settimanale e sui tag di `CI completa`, configurate e non ancora osservate.
 
 ## Concetti collegati
 
 - [Sviluppo e operatività](/operations/development.md) — comandi di build, controllo sotto Rosetta e job della CI
-- [PRD di iMAGE Surfer](/references/prd.md) — ADR-017, NFR-P13 e la revisione 1.7
+- [PRD di iMAGE Surfer](/references/prd.md) — ADR-017, NFR-P13 e le revisioni 1.7 e 1.8
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — le stime calibrate su Apple Silicon, ipotesi su Intel fino alla misura

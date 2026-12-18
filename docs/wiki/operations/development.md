@@ -1,7 +1,7 @@
 ---
 type: operations
 title: Sviluppo e operatività
-description: Build, test, esecuzione e distribuzione di iMAGE Surfer; esiste la toolchain di prodotto - progetto Xcode sopra sette pacchetti SPM, comando unico Scripts/build-and-test.sh, Scripts/lint.sh e CI a tre job su GitHub Actions per il binario universale - accanto alle toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/
+description: Build, test, esecuzione e distribuzione di iMAGE Surfer; esiste la toolchain di prodotto - progetto Xcode sopra sette pacchetti SPM, comando unico Scripts/build-and-test.sh, Scripts/lint.sh e CI su GitHub Actions con un job Intel a ogni push di codice e i tre job completi su richiesta, ogni settimana e sui tag - accanto alle toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/
 status: generated
 sources:
     - path: iMAGESurfer.xcodeproj
@@ -11,6 +11,8 @@ sources:
     - path: Scripts
       role: implementation
     - path: .github/workflows/ci.yml
+      role: implementation
+    - path: .github/workflows/full.yml
       role: implementation
     - path: .swiftlint.yml
       role: implementation
@@ -124,7 +126,7 @@ Spikes/03-xmp-roundtrip/.build/debug/xmpbench run-all --repetitions 20
 - il progetto `iMAGESurfer.xcodeproj`, scritto a mano, con il target applicativo sottile sotto `App/` e lo schema condiviso `iMAGESurfer`;
 - sette pacchetti SPM locali sotto `Packages/`, ciascuno con una suite Swift Testing;
 - il comando unico di build e test `Scripts/build-and-test.sh` e il lint `Scripts/lint.sh`;
-- la pipeline `.github/workflows/ci.yml`, che copre **solo** lint, build dei pacchetti, test, build dell'app e build universale.
+- le pipeline `.github/workflows/ci.yml`, a ogni push di codice, e `.github/workflows/full.yml`, la pipeline completa, che coprono **solo** lint, build dei pacchetti, test, build dell'app e build universale.
 
 L'app apre una finestra vuota, «Nessuna cartella aperta», e nient'altro. Il resto della pipeline del PRD (test di interfaccia, lunga durata, iniezione di arresti, corpus malformato, firma e `.dmg`) e tutto ciò che segue sul prodotto oltre allo scheletro restano **prescritti dal PRD**, da verificare quando esisteranno: [PRD di iMAGE Surfer](/references/prd.md).
 
@@ -182,7 +184,7 @@ Scripts/lint.sh                           # swift-format in modalità lint e Swi
   cd Packages/<Nome> && xcodebuild test -scheme <Nome> -destination 'platform=macOS,arch=x86_64'
   ```
 
-  Con Xcode 27.3 `swift test --arch x86_64` compila ma non esegue i test, perché l'eseguibile di supporto di Swift Testing è solo `arm64`; `xcodebuild` con la destinazione `x86_64` li esegue sotto Rosetta. È un controllo rapido degli errori di compilazione e di esecuzione in `x86_64`, **non** la prova su hardware Intel, che spetta al job `intel` della CI e alla revisione sul Mac Intel del progetto.
+  Con Xcode 27.3 `swift test --arch x86_64` compila ma non esegue i test, perché l'eseguibile di supporto di Swift Testing è solo `arm64`; `xcodebuild` con la destinazione `x86_64` li esegue sotto Rosetta. È un controllo rapido degli errori di compilazione e di esecuzione in `x86_64`, **non** la prova su hardware Intel, che spetta al job a ogni push della CI, su `macos-15-intel` e alla revisione sul Mac Intel del progetto.
 - **Mac Intel del progetto.** Serve per la revisione su hardware Intel (macOS 15 o successivo): si copia l'app Release universale e la si avvia. L'app è firmata ad hoc (`CODE_SIGN_IDENTITY = "-"`): se arriva con l'attributo di quarantena, per esempio via AirDrop, Gatekeeper la blocca, e lo si toglie con `xattr -dr com.apple.quarantine "iMAGE Surfer.app"`.
 - **Lint.** `Scripts/lint.sh` esegue `swift format lint --strict --configuration .swift-format` su ogni `*.swift` di `App/` e `Packages/` e poi `swiftlint lint --strict --config .swiftlint.yml`; li esegue entrambi anche se il primo fallisce, esce con 1 se almeno uno segnala una violazione (stampando `percorso:riga:colonna`) e con 2 se SwiftLint manca. Configurazione: rientro di 2 spazi e righe entro 100 colonne; la regola `trailing_comma` di SwiftLint è disattivata perché in conflitto con `swift-format`. `Spikes/` resta fuori dal lint.
 - **Progetto scritto a mano.** `iMAGESurfer.xcodeproj` usa il formato di Xcode 16 (`objectVersion = 77`) con `App/` come cartella sincronizzata: un file nuovo sotto `App/` non richiede modifiche al progetto. I pacchetti sono collegati come riferimenti locali.
@@ -282,19 +284,32 @@ La pipeline di CI esiste ma copre solo lint, build, test dei pacchetti e build d
 
 ## Distribuzione e integrazione continua
 
-**Pipeline esistente.** `.github/workflows/ci.yml` gira su GitHub Actions a ogni `push`, con tre job indipendenti che richiamano gli stessi script usati in locale:
+**Pipeline esistente.** Due workflow GitHub Actions richiamano gli stessi script usati in locale.
 
-| Job | Runner | Passi |
-|---|---|---|
-| `latest` | `xcode-27`, Apple Silicon, Xcode più recente | `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale` |
-| `minimum` | `macos-15`, Xcode 16, la versione minima dichiarata | `Toolchain`, `Build dei pacchetti`, `Test`, `Build dell'app` |
-| `intel` | `macos-15-intel`, hardware Intel, `x86_64` nativo | `Toolchain`, `Build dei pacchetti`, `Test`, `Build dell'app` |
+| Workflow | Quando gira | Job | Passi |
+|---|---|---|---|
+| `CI` (`.github/workflows/ci.yml`) | a ogni push su un ramo che modifica almeno un file fuori da `docs/`, da `.archetipo/` e dai file `.md` | `intel`, su `macos-15-intel`, Xcode 16, `x86_64` nativo, `timeout-minutes: 15` | `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale` |
+| `CI completa` (`.github/workflows/full.yml`) | avvio manuale dalla scheda Actions, ogni lunedì alle 04:00 UTC sull'ultimo commit di `main`, push di un tag `v*` | `latest` su `xcode-27`, Apple Silicon, Xcode più recente; `minimum` su `macos-15`, Xcode 16, la versione minima dichiarata; `intel` su `macos-15-intel` | `latest`: `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale`; `minimum`: `Toolchain`, `Build dei pacchetti`, `Test`, `Build dell'app`; `intel`: gli stessi passi del job a ogni push |
 
-- Nessun job seleziona una versione esatta di Xcode: ciascuno usa l'Xcode predefinito dell'immagine. Il passo `Toolchain` stampa versione di Xcode, di Swift e architettura, e **fallisce** se la versione principale di Xcode (27 in `latest`, 16 in `minimum` e `intel`) o l'architettura (`arm64`, `arm64`, `x86_64`) non è quella attesa, così un cambio dell'immagine non lascia verde un job che non prova più ciò che dichiara. Il passo `Installa SwiftLint` stampa la versione installata, che non è fissata.
-- Il lint gira solo in `latest`, perché lo stile lo fissa lo `swift-format` dell'Xcode più recente, il più vicino a quello locale. L'unica azione esterna è `actions/checkout@v4`; nessuna cache.
+- Un push di sola documentazione non avvia `CI`, e un nuovo push sullo stesso ramo annulla l'esecuzione di `CI` ancora in corso (concorrenza `ci-${{ github.ref }}` con `cancel-in-progress: true`); `CI completa` non si annulla da sola (`cancel-in-progress: false`). Evidenza, US-029: l'esecuzione [50331112363](https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/50331112363) del commit `4ae265a` è `cancelled` per il push del commit `83a9078`, e quella di `83a9078`, [50331168816](https://github.com/alessandro-giardina/iMAGE_Surfer/actions/runs/50331168816), è verde con un solo job in 6 min 20 s dalla creazione (job avviato 12 s dopo la creazione dell'esecuzione).
+- Motivo: nelle quattro esecuzioni di US-005 con tre job a ogni push, i runner Apple Silicon `xcode-27` e `macos-15` sono rimasti in coda fino all'annullamento in tre esecuzioni su quattro, mentre `macos-15-intel` è sempre partito entro pochi secondi.
+- Nessun job seleziona una versione esatta di Xcode: ciascuno usa l'Xcode predefinito dell'immagine. Il passo `Toolchain` stampa versione di Xcode, di Swift e architettura, e **fallisce** se la versione principale di Xcode (27 in `latest`, 16 in `minimum` e in entrambi gli `intel`) o l'architettura (`arm64` in `latest` e `minimum`, `x86_64` negli `intel`) non è quella attesa, così un cambio dell'immagine non lascia verde un job che non prova più ciò che dichiara. Il passo `Installa SwiftLint` stampa la versione installata, che non è fissata.
+- Il lint gira a ogni push con lo `swift-format` di Xcode 16 sul runner Intel, e con quello dell'Xcode più recente in locale e nel job `latest` della pipeline completa; con US-029 i due formattatori danno lo stesso verdetto sul codice attuale. L'unica azione esterna è `actions/checkout@v4`; nessuna cache.
+- L'esecuzione settimanale e quella sui tag di `CI completa` sono **configurate e non ancora osservate**. GitHub sospende le pianificazioni di un repository pubblico dopo 60 giorni senza attività.
 - `macos-15-intel` è l'**ultimo runner Intel** di GitHub, con un ritiro annunciato per il 2027. Il piano di continuità del PRD (ADR-017) è un runner ospitato sul Mac Intel del progetto, **non ancora configurato**.
 
-**Prescritto dal PRD, non ancora presente.** Test di interfaccia sui percorsi a tastiera; su ramo principale e prima di ogni rilascio i test di lunga durata; a ogni push iniezione di arresti e corpus malformato; su tag di versione build Release con hardened runtime, firma, notarizzazione e pubblicazione del `.dmg` (`Scripts/build-dmg.sh`).
+**Verifica locale prima del push.** Sul Mac Apple Silicon con l'Xcode più recente, dalla radice del repository:
+
+```sh
+Scripts/lint.sh
+Scripts/build-and-test.sh
+```
+
+È l'unica verifica dell'Xcode più recente a ogni cambiamento, perché il job a ogni push usa Xcode 16.
+
+**Gate di chiusura di una spec.** Una spec si chiude con la verifica locale verde, più il job `CI` verde sul commit di chiusura quando quel commit tocca il codice. Un commit di sola documentazione (solo `docs/`, `.archetipo/` o file `.md`) non avvia la pipeline e chiude senza. Un esito di `CI completa` non è richiesto per chiudere, e un suo job annullato per mancanza di runner non blocca.
+
+**Prescritto dal PRD, non ancora presente.** Test di interfaccia sui percorsi a tastiera; su ramo principale e prima di ogni rilascio i test di lunga durata; a ogni push di codice iniezione di arresti e corpus malformato; su tag di versione build Release con hardened runtime, firma, notarizzazione e pubblicazione del `.dmg` (`Scripts/build-dmg.sh`).
 
 - Distribuzione **manuale** come `.dmg` notarizzato, un solo binario universale. Nessun canale di aggiornamento automatico previsto nella prima versione.
 - Infrastruttura di destinazione: il Mac dell'utente. Nessuna infrastruttura server, nessun servizio remoto, nessuna telemetria.
