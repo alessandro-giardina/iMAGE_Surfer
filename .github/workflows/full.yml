@@ -1,0 +1,92 @@
+name: CI completa
+
+# I tre job completi (US-029): avvio manuale dalla scheda Actions, ogni lunedì alle 04:00 UTC
+# sul ramo predefinito e su ogni tag di versione. A ogni push di codice gira solo ci.yml.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: ci-completa-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    name: Xcode più recente - lint, build, test, build universale
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          uname -m
+          xcodebuild -version | head -1 | grep -qE '^Xcode 27\.' || { echo "::error::attesa Xcode 27.x"; exit 1; }
+          [ "$(uname -m)" = arm64 ] || { echo "::error::attesa architettura arm64"; exit 1; }
+      - name: Installa SwiftLint
+        run: |
+          command -v swiftlint || brew install swiftlint
+          swiftlint version
+      - name: Lint
+        run: Scripts/lint.sh
+      - name: Build dei pacchetti
+        run: Scripts/build-and-test.sh packages-build
+      - name: Test
+        run: Scripts/build-and-test.sh packages-test
+      - name: Build dell'app
+        run: Scripts/build-and-test.sh app-build
+      - name: Build universale
+        run: Scripts/build-and-test.sh app-universal
+
+  minimum:
+    name: Xcode 16 - build e test
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          uname -m
+          xcodebuild -version | head -1 | grep -qE '^Xcode 16\.' || { echo "::error::attesa Xcode 16.x"; exit 1; }
+          [ "$(uname -m)" = arm64 ] || { echo "::error::attesa architettura arm64"; exit 1; }
+      - name: Build dei pacchetti
+        run: Scripts/build-and-test.sh packages-build
+      - name: Test
+        run: Scripts/build-and-test.sh packages-test
+      - name: Build dell'app
+        run: Scripts/build-and-test.sh app-build
+
+  intel:
+    name: Intel x86_64 con Xcode 16 - lint, build, test, build universale
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          uname -m
+          xcodebuild -version | head -1 | grep -qE '^Xcode 16\.' || { echo "::error::attesa Xcode 16.x"; exit 1; }
+          [ "$(uname -m)" = x86_64 ] || { echo "::error::attesa architettura x86_64"; exit 1; }
+      - name: Installa SwiftLint
+        run: |
+          command -v swiftlint || brew install swiftlint
+          swiftlint version
+      - name: Lint
+        run: Scripts/lint.sh
+      - name: Build dei pacchetti
+        run: Scripts/build-and-test.sh packages-build
+      - name: Test
+        run: Scripts/build-and-test.sh packages-test
+      - name: Build dell'app
+        run: Scripts/build-and-test.sh app-build
+      - name: Build universale
+        run: Scripts/build-and-test.sh app-universal
