@@ -2,7 +2,7 @@
 type: overview
 title: iMAGE Surfer
 description: Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository, con lo scheletro di prodotto senza funzioni accanto ai banchi dei cancelli, e ambito della mappa
-status: generated
+status: reviewed
 sources:
     - path: App
       role: implementation
@@ -18,6 +18,11 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
+review:
+    content_hash: sha256:849b0888bb9629b8bce3dc4b06b6ea58605a380f3db2360c15eda79f68ad35ce
+    evidence_revision: 9a04549d2e867d6c013dbad441241be13c1e2237
+    evidence_hash: sha256:839b089b6b74876a011e29b96a45f13ed7a9660d8ba7b24d5e3b11a370824047
+    reviewed_at: "2026-12-20T11:17:40Z"
 ---
 # iMAGE Surfer
 

@@ -2,7 +2,7 @@
 
 ## Architecture
 
-* [Mappa dei contesti](architecture/context-map.md) - Confini logici di iMAGE Surfer; nessun contesto è evidenziato da comportamento di prodotto, esiste lo scheletro con un punto di ingresso e sette pacchetti senza logica, le dodici aree previste dal PRD sono registrate come non risolte, ADR-009, ADR-007, ADR-011, ADR-012 e ADR-013 sono chiusi dai quattro cancelli di Tappa 0 e nessun ADR resta provvisorio. _State: generated._
+* [Mappa dei contesti](architecture/context-map.md) - Confini logici di iMAGE Surfer; nessun contesto è evidenziato da comportamento di prodotto, esiste lo scheletro con un punto di ingresso e sette pacchetti senza logica, le dodici aree previste dal PRD sono registrate come non risolte, ADR-009, ADR-007, ADR-011, ADR-012 e ADR-013 sono chiusi dai quattro cancelli di Tappa 0 e nessun ADR resta provvisorio. _State: reviewed._
 
 ## Decisions
 
@@ -23,7 +23,7 @@
 
 ## Project
 
-* [iMAGE Surfer](overview.md) - Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository, con lo scheletro di prodotto senza funzioni accanto ai banchi dei cancelli, e ambito della mappa. _State: generated._
+* [iMAGE Surfer](overview.md) - Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository, con lo scheletro di prodotto senza funzioni accanto ai banchi dei cancelli, e ambito della mappa. _State: reviewed._
 
 ## References
 
