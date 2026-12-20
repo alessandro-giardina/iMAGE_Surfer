@@ -6,7 +6,7 @@ epic:
   title: Tappa 1 - Il triage a tastiera in piedi da solo
 priority: HIGH
 points: 5
-status: IN PROGRESS
+status: DONE
 scope: MVP
 body: |
   Come sviluppatore di iMAGE Surfer,
@@ -59,3 +59,7 @@ history:
     at: "2026-12-17T10:46:10Z"
   - status: IN PROGRESS
     at: "2026-12-17T10:54:44Z"
+  - status: REVIEW
+    at: "2026-12-17T16:41:40Z"
+  - status: DONE
+    at: "2026-12-20T11:20:33Z"

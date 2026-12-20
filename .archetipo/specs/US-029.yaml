@@ -1,0 +1,52 @@
+schema: archetipo/spec/v2
+code: US-029
+title: Pipeline snella - un solo job Intel a ogni push di codice, nessuna esecuzione per la sola documentazione, i tre job completi su richiesta, ogni settimana e sui tag
+epic:
+  code: EP-002
+priority: HIGH
+points: 3
+status: DONE
+scope: MVP
+body: |-
+  Come sviluppatore di iMAGE Surfer,
+  voglio che a ogni push di codice la pipeline esegua un solo job su un runner che parte subito, e che i tre job completi girino solo su richiesta, ogni settimana e sui tag di versione,
+  così che chiudere una spec non dipenda da ore di coda dei runner macOS arm64 di GitHub, mentre lint, build, test, binario universale, Xcode 16 e `x86_64` restano verificati a ogni cambiamento del codice.
+
+  **Perché ora.** Sulle prime quattro esecuzioni della pipeline di US-005, un job arm64 è stato annullato tre volte dopo 15 minuti perché nessun runner lo ha preso in carico, e l'unica esecuzione verde ha richiesto 4 tentativi in 18 ore. Quando trovano un runner, i job durano da 3 a 7 minuti, e il runner Intel (`macos-15-intel`) è sempre partito entro pochi secondi. Decisione dell'utente del 2026-12-18.
+
+  ## Dimostra
+
+  Partendo da `main` con la pipeline di questa spec, il revisore apre la scheda Actions del repository su GitHub. Pusha un commit che modifica solo un file sotto `docs/wiki/` e osserva che non compare alcuna nuova esecuzione. Pusha un commit che modifica un file `.swift` sotto `Packages/` e osserva una sola esecuzione con un solo job, su runner Intel con Xcode 16, con i passi lint, build dei pacchetti, test, build dell'app e build universale tutti verdi entro 15 minuti dal push; nel log della build universale legge `x86_64 arm64`. Pusha subito due commit di codice uno dopo l'altro e osserva l'esecuzione del primo annullata e quella del secondo completata. Avvia la pipeline completa a mano dalla scheda Actions e osserva tre job: Xcode più recente con build universale, Xcode 16 su arm64 e Intel. Apre infine la pagina Wiki `operations/development` e legge il comando di verifica locale e il gate di chiusura di una spec.
+
+  ## Criteri di accettazione
+
+  - [ ] AC-1 - Un push i cui commit modificano solo file sotto `docs/`, file sotto `.archetipo/` o file `.md` non avvia alcuna esecuzione della pipeline.
+  - [ ] AC-2 - Un push che modifica almeno un file fuori da quei percorsi avvia un solo job, su un runner Intel con Xcode 16, che esegue nell'ordine lint, build dei pacchetti, test in `x86_64` nativo, build del target applicativo e build universale, con `lipo -archs` sull'eseguibile che riporta `x86_64` e `arm64`.
+  - [ ] AC-3 - Quando un nuovo push arriva sullo stesso ramo mentre l'esecuzione del push precedente è ancora in corso, quell'esecuzione viene annullata e resta solo quella del nuovo push.
+  - [ ] AC-4 - I tre job completi, cioè Xcode più recente (lint, build dei pacchetti, test, build dell'app, build universale), Xcode 16 su arm64 e Intel, girano su avvio manuale, una volta a settimana sul ramo principale e su ogni tag di versione, e non a un push ordinario.
+  - [ ] AC-5 - Sul commit che chiude la spec, il job a ogni push è verde e termina entro 15 minuti dal push, attesa del runner compresa.
+  - [ ] AC-6 - Sul commit che chiude la spec è avviata a mano almeno un'esecuzione dei tre job completi, e il suo esito è riportato nella sezione Verifica della pagina Wiki `decisions/universal-binary-platform`. Un job annullato per mancanza di runner è riportato come tale e non blocca la chiusura.
+  - [ ] AC-7 - La pagina Wiki `operations/development` documenta la verifica locale prima del push con l'Xcode più recente, cioè `Scripts/lint.sh` e `Scripts/build-and-test.sh`, e il gate di chiusura di una spec: verifica locale verde, più il job a ogni push verde quando il commit di chiusura tocca il codice. Un commit di sola documentazione chiude senza pipeline.
+  - [ ] AC-8 - Regressione: `Scripts/lint.sh` e `Scripts/build-and-test.sh` passano in locale con l'Xcode più recente, senza modifiche al codice di prodotto, ai test o agli script.
+  - [ ] AC-9 - Il PRD passa alla revisione 1.8: § *CI/CD & Deployment* e ADR-017 descrivono i nuovi trigger della pipeline (un job Intel a ogni push di codice, i tre job su richiesta, ogni settimana e sui tag), e la pagina Wiki `references/prd` conserva la versione 1.8.
+
+  ## Fuori ambito
+
+  Il runner ospitato sul Mac Intel del progetto, previsto dal PRD per quando GitHub ritirerà `macos-15-intel`, e qualsiasi runner self-hosted. Un hook git pre-push che esegua la verifica locale in automatico. La cache di DerivedData o dei pacchetti fra un'esecuzione e l'altra. L'esecuzione notturna dei test di lunga durata, che entra con US-016 e US-026, e i test di iniezione di arresti e sul corpus di file malformati, che entrano con le spec che li introducono. Firma, notarizzazione e `.dmg` sui tag di versione restano fuori dalla Tappa 1: qui i tag avviano solo i tre job completi. Nessuna modifica a codice di prodotto, test, `Scripts/lint.sh` o `Scripts/build-and-test.sh`.
+
+  ## Contesto Wiki
+
+  - `operations/development` - comando unico di build e test, lint e i tre job della pipeline a ogni push, scritti da US-005
+  - `decisions/universal-binary-platform` - ADR-017, con la verifica di adozione in CI sui tre job
+  - `references/prd` - § CI/CD & Deployment e ADR-017 alla revisione 1.7, che prescrivono i tre job a ogni push
+history:
+  - status: TODO
+    at: "2026-12-18T15:03:40Z"
+  - status: PLANNED
+    at: "2026-12-18T15:47:23Z"
+  - status: IN PROGRESS
+    at: "2026-12-18T15:49:10Z"
+  - status: REVIEW
+    at: "2026-12-18T16:44:20Z"
+  - status: DONE
+    at: "2026-12-20T11:08:16Z"

@@ -1086,7 +1086,7 @@ tasks:
   - id: TASK-15
     title: Gate della rilavorazione - Wiki pulita, commit e push su main, CI verde nei tre job sul nuovo HEAD, tutti i task DONE
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-14
     body: |-

@@ -1,0 +1,687 @@
+schema: archetipo/plan/v2
+spec_code: US-029
+body: |-
+  # US-029: Pipeline snella - un solo job Intel a ogni push di codice, nessuna esecuzione per la sola documentazione, i tre job completi su richiesta, ogni settimana e sui tag — Piano di implementazione
+
+  **Generato da:** ARchetipo Planning Team
+  **Data:** 2026-12-18
+
+  ---
+
+  ## Spec
+
+  **Epic:** EP-002
+  **Priorità:** HIGH | **Punti:** 3
+
+  **User story**
+  Come sviluppatore di iMAGE Surfer, voglio che a ogni push di codice la pipeline esegua un solo job su un runner che parte subito, e che i tre job completi girino solo su richiesta, ogni settimana e sui tag di versione, così che chiudere una spec non dipenda da ore di coda dei runner macOS arm64 di GitHub, mentre lint, build, test, binario universale, Xcode 16 e `x86_64` restano verificati a ogni cambiamento del codice.
+
+  **Criteri di accettazione:** AC-1 … AC-9 come nella spec.
+
+  ---
+
+  ## Soluzione tecnica
+
+  La pipeline si divide in **due workflow** GitHub Actions che richiamano gli stessi script usati in locale, senza toccarli: `.github/workflows/ci.yml` (nome `CI`) diventa il job unico a ogni push di codice, e il nuovo `.github/workflows/full.yml` (nome `CI completa`) contiene i tre job completi, avviati a mano, ogni settimana e sui tag di versione.
+
+  - **`ci.yml` — un job a ogni push di codice.** Trigger `push` con `branches: ['**']` e `paths-ignore: ['docs/**', '.archetipo/**', '**.md']`: GitHub non avvia il workflow quando **tutti** i file modificati dal push ricadono in quei percorsi (AC-1). Avendo un filtro `branches` e nessun filtro `tags`, il push di un tag non avvia `ci.yml`. Un solo job, `intel`, su `macos-15-intel` (Xcode 16, `x86_64` nativo), con i passi nell'ordine `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale` (AC-2). `timeout-minutes: 15`, il limite di AC-5. Concorrenza a livello di workflow `group: ci-${{ github.ref }}`, `cancel-in-progress: true`: un nuovo push sullo stesso ramo annulla l'esecuzione ancora in corso del precedente (AC-3).
+  - **`full.yml` — i tre job completi.** Trigger `workflow_dispatch` (avvio manuale dalla scheda Actions), `schedule` con `cron: '0 4 * * 1'` (lunedì alle 04:00 UTC; GitHub esegue le pianificazioni solo sull'ultimo commit del ramo predefinito, cioè `main`) e `push` con `tags: ['v*']` (i filtri sui percorsi non si applicano ai tag). Nessun trigger su push ordinario (AC-4). I job `latest` e `minimum` sono copiati **senza modifiche** dall'attuale `ci.yml`; il job `intel` ha gli stessi passi del job di `ci.yml` (con lint e build universale), così la pipeline completa non verifica mai meno di quella a ogni push. Concorrenza `group: ci-completa-${{ github.ref }}`, `cancel-in-progress: false`: un'esecuzione settimanale o manuale non si annulla da sola.
+  - **Script invariati.** `Scripts/lint.sh` e `Scripts/build-and-test.sh` non cambiano (AC-8, Fuori ambito): la build universale su Intel con Xcode 16 usa la fase `app-universal` già esistente, che stampa `==> app universale: x86_64 arm64` e fallisce se `lipo -archs` non riporta entrambe le architetture.
+  - **Documentazione.** Il PRD passa alla revisione 1.8 (§ *CI/CD & Deployment*, ADR-017, nota di revisione, intestazione e piè di pagina), e quattro pagine Wiki seguono: `references/prd` (versione conservata 1.8), `operations/development` (pipeline, verifica locale prima del push, gate di chiusura di una spec), `decisions/universal-binary-platform` (conseguenze operative e Verifica con l'esito dell'esecuzione completa avviata a mano), `engineering/code-map` (il nuovo file di automazione).
+
+  ### Sequenza dei commit, fissata dal piano
+
+  La verifica remota richiede push su `origin/main` (su questo progetto si committa direttamente su `main`). I commit sono tre, con **solo i percorsi esplicitamente elencati** in `git add` — mai `git add -A`, perché l'albero di lavoro contiene modifiche dell'utente a `.archetipo/` su US-005 che non appartengono a questa spec:
+
+  1. **Commit A** — solo `.github/workflows/ci.yml`. Pushato da solo: avvia il nuovo job a ogni push.
+  2. **Commit B** — solo `.github/workflows/full.yml`, pushato **mentre l'esecuzione di A è ancora in corso**: è codice (fuori dai percorsi ignorati), quindi avvia `ci.yml` e annulla l'esecuzione di A. È la prova dal vivo di AC-3, ottenuta senza commit artificiali. L'esecuzione di B deve essere verde entro 15 minuti (AC-2, AC-5), e su B si avvia a mano `CI completa` (AC-4, AC-6).
+  3. **Commit C** — solo documentazione (`docs/PRD.md`, `docs/wiki/**`): nessuna esecuzione (prova dal vivo di AC-1). È il commit che chiude la spec, e secondo il gate di AC-7 un commit di sola documentazione chiude senza pipeline; l'ultimo commit di codice, B, porta la prova del job a ogni push.
+
+  ### Decisioni architetturali
+
+  La politica dei trigger è una **modifica delle conseguenze operative di ADR-017**, già decisa dall'utente il 2026-12-18 e registrata dalla spec: non nasce una pagina di decisione nuova. Si aggiorna la pagina esistente `decisions/universal-binary-platform` e il testo di ADR-017 nel PRD 1.8. Alternative valutate e registrate nella pagina:
+
+  - **Tre job a ogni push** (stato attuale, US-005): scartata, perché i runner arm64 (`xcode-27`, `macos-15`) restano in coda fino all'annullamento — tre annullamenti su quattro esecuzioni, una sola verde dopo 4 tentativi in 18 ore.
+  - **Un solo job arm64 con l'Xcode più recente a ogni push**: scartata, perché soffre la stessa coda e perde ogni push la verifica `x86_64` nativa e Xcode 16.
+  - **Runner ospitato sul Mac Intel del progetto**: fuori ambito (spec), resta il piano di continuità di ADR-017 per il ritiro di `macos-15-intel`.
+
+  Tradeoff dichiarato: a ogni push l'Xcode più recente e Xcode 16 su arm64 non girano più in CI; l'Xcode più recente è coperto dalla **verifica locale prima del push** (`Scripts/lint.sh` e `Scripts/build-and-test.sh`, Mac Apple Silicon con Xcode 27), Xcode 16 su arm64 dalla pipeline completa settimanale, manuale e sui tag.
+
+  Scelte locali sotto la soglia di ADR, fissate qui: due file invece di un solo workflow con condizioni `if:` (un avvio manuale mostra solo i tre job, senza un job saltato); job duplicati fra i due file invece di un workflow riutilizzabile (`workflow_call` porterebbe la concorrenza di `ci.yml` dentro `CI completa`); cron il lunedì alle 04:00 UTC; tag `v*`.
+
+  ### Rischio principale: lint con lo `swift-format` di Xcode 16
+
+  Finora il lint girava solo con Xcode 27 (`swift format` 6.4.4 in locale). AC-2 lo richiede sul runner Intel con Xcode 16, il cui `swift-format` è una versione più vecchia e può dare un verdetto diverso sugli stessi file. Se il passo `Lint` di `ci.yml` fallisce per una differenza di formattatore, AC-2 (lint su Intel) e AC-8 (nessuna modifica a codice e script) entrano in conflitto: l'implementatore **si ferma e riporta all'utente** le diagnostiche del passo, senza modificare codice, script, `.swift-format` o `.swiftlint.yml`. Lo stesso vale se `swift format` non esiste nella toolchain di Xcode 16 del runner.
+
+  ---
+
+  ## Baseline
+
+  Rilevata il 2026-12-18 su `main` (`01068fa`), Mac Apple Silicon, Xcode 27.3 (27C47), `swift format` 6.4.4, SwiftLint da Homebrew. Nessun prerequisito d'ambiente mancante; `gh` **non è installato**, l'API pubblica di GitHub risponde senza autenticazione; `ruby` di sistema con Psych è disponibile per i controlli strutturali dei YAML (`actionlint` e `yamllint` non sono installati).
+
+  | Controllo | Risultato prima dell'implementazione | Conseguenza per il piano |
+  |---|---|---|
+  | `Scripts/lint.sh` | verde, `Lint: nessuna violazione`, 3 s | Deve restare verde senza modifiche (AC-8) |
+  | `Scripts/build-and-test.sh` | verde, uscita 0, 61 s; ultima riga `==> app universale: x86_64 arm64` | Deve restare verde senza modifiche (AC-8) |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` | `ok: true`, nessun finding, 11 pagine | Nessun finding nuovo dopo le modifiche alla Wiki |
+  | `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` | `generated` 5, `reviewed` 6; `references/prd` è `reviewed`, `operations/development`, `decisions/universal-binary-platform`, `engineering/code-map` sono `generated` | Ogni pagina modificata passa prima da `archetipo wiki reset` e finisce `generated` |
+  | `curl -s https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs?per_page=6` | 4 esecuzioni `push`; l'ultima, `50036734068` su `01068fa`, è `failure`: `Xcode 16 - build e test` annullato dopo 15 minuti senza runner, `latest` e `intel` verdi (Intel avviato dopo 3 s, durata 3 min 31 s) | Conferma la diagnosi della spec; un job arm64 senza runner si chiude da solo come `cancelled` dopo circa 15 minuti, quindi l'attesa di un'esecuzione è limitata |
+
+  ---
+
+  ## Mappa delle evidenze di accettazione
+
+  | Criterio | Stato di partenza | Livello | Oracolo osservabile | Task |
+  |---|---|---|---|---|
+  | AC-1 | `ci.yml` con `paths-ignore`; commit C di sola documentazione pushato su `main` | strutturale + pipeline remota | `ruby` legge in `ci.yml` `paths-ignore` = `["docs/**", ".archetipo/**", "**.md"]`; dopo il push di C, `actions/runs?head_sha=<C>` riporta `total_count: 0` anche dopo 3 minuti | TASK-03, TASK-11 |
+  | AC-2 | commit B pushato | pipeline remota | in `actions/runs?head_sha=<B>` una sola esecuzione del workflow `CI` con **un solo** job, su `macos-15-intel`; i passi `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale` sono tutti `success` in quest'ordine; il log del passo `Toolchain` contiene `Xcode 16.` e `x86_64`, quello di `Build universale` contiene `==> app universale: x86_64 arm64` (lettura del log dalla pagina dell'esecuzione, o dalle annotazioni) | TASK-01, TASK-03, TASK-04 |
+  | AC-3 | commit A pushato, sua esecuzione `queued` o `in_progress`; poi push di B | pipeline remota | l'esecuzione di A finisce con `conclusion: cancelled`, quella di B con `conclusion: success`; struttura: `concurrency.group` = `ci-${{ github.ref }}` e `cancel-in-progress: true` | TASK-01, TASK-03, TASK-04 |
+  | AC-4 | `full.yml` su `main` | strutturale + pipeline remota | `ruby` legge in `full.yml` i trigger `workflow_dispatch`, `schedule` (`0 4 * * 1`) e `push.tags` = `["v*"]`, nessun `push.branches`, e i job `latest`, `minimum`, `intel`; dopo il push di B nessuna esecuzione di `CI completa` con `event: push` su `head_sha=<B>`; l'avvio manuale produce un'esecuzione `event: workflow_dispatch` con i tre job. Settimanale e tag: solo strutturale (nessun tag di versione viene creato) | TASK-02, TASK-03, TASK-05 |
+  | AC-5 | esecuzione `CI` su B | pipeline remota | `conclusion: success` e `completed_at` del job meno `created_at` dell'esecuzione ≤ 15 minuti (l'esecuzione nasce entro secondi dal push, quindi include l'attesa del runner) | TASK-04 |
+  | AC-6 | esecuzione manuale di `CI completa` su B | pipeline remota + documentale | id, URL, commit ed esito di ciascuno dei tre job riportati nella sezione `Verifica` di `docs/wiki/decisions/universal-binary-platform.md`; un job `cancelled` senza runner (`steps` vuoti, `runner_name` vuoto) è scritto come «annullato per mancanza di runner» | TASK-05, TASK-10 |
+  | AC-7 | pagina `operations/development` | documentale | la pagina contiene `Scripts/lint.sh` e `Scripts/build-and-test.sh` come verifica locale prima del push con l'Xcode più recente, e il gate: verifica locale verde, più il job `CI` verde quando il commit di chiusura tocca il codice; un commit di sola documentazione chiude senza pipeline (`grep` sui termini nel Verify del task) | TASK-08 |
+  | AC-8 | albero dopo le modifiche | regressione locale | `Scripts/lint.sh` stampa `Lint: nessuna violazione` ed esce con 0; `Scripts/build-and-test.sh` esce con 0 e stampa `==> app universale: x86_64 arm64`; `git diff --stat 01068fa -- App Packages Scripts .swift-format .swiftlint.yml iMAGESurfer.xcodeproj` è vuoto | TASK-03, TASK-12 |
+  | AC-9 | `docs/PRD.md` e pagina `references/prd` | documentale | il PRD riporta `**Versione:** 1.8`, la nota `> **Revisione 1.8** (2026-12-18)`, il nuovo paragrafo `**Pipeline:**` di § *CI/CD & Deployment*, la frase sulla pipeline in ADR-017 e il piè di pagina `_Revisione 1.8 - 2026-12-18 (pipeline snella, ADR-017)_`; la pagina `references/prd` riporta `**Versione conservata: 1.8.**`, la voce `- **1.8** —` e lo stesso testo del PRD nelle due sezioni | TASK-06, TASK-07 |
+
+  ---
+
+  ## Strategia di test
+
+  Il comportamento da provare sta in GitHub Actions, che non si può eseguire in locale: l'evidenza è **strutturale** in locale (YAML letto con `ruby -ryaml`, che rende la chiave `on:` come `true`) e **dal vivo** sulla pipeline remota, letta dall'API pubblica `https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/...` senza autenticazione.
+
+  - **Strutturale prima del push** (TASK-03): trigger, filtri sui percorsi, concorrenza, runner, timeout e ordine dei passi di entrambi i workflow, con asserzioni che falliscono (`abort`) invece di stampe da confrontare a occhio.
+  - **Dal vivo con i commit della spec** (TASK-04, TASK-05, TASK-11): i tre commit A, B e C sono anche le tre prove — A annullato da B (AC-3), B verde entro 15 minuti con un solo job (AC-2, AC-5), nessuna `CI completa` per push (AC-4), avvio manuale con tre job (AC-4, AC-6), C senza esecuzioni (AC-1).
+  - **Regressione locale** (TASK-03 e TASK-12): lint e comando unico verdi con Xcode 27, e nessuna differenza nei percorsi di codice e script rispetto a `01068fa` (AC-8).
+  - **Non provato dal vivo, dichiarato:** l'esecuzione settimanale (la prima cade il lunedì successivo) e quella sui tag (nessun tag di versione viene creato in Tappa 1). Restano evidenza strutturale, e la pagina `operations/development` le descrive come configurate e non ancora osservate.
+
+  Nessuna interfaccia utente: nessun mockup, nessun test e2e da browser. La dimostrazione della spec si svolge nella scheda Actions di GitHub ed è un'osservazione manuale del revisore; `record_demo_video` è spento.
+
+  ---
+
+  ## Impatto sulla Wiki
+
+  ```yaml
+  wiki_impact:
+    read: [operations/development, decisions/universal-binary-platform, references/prd, engineering/code-map, overview, architecture/context-map]
+    update: [references/prd, operations/development, decisions/universal-binary-platform, engineering/code-map]
+    create: []
+  ```
+
+  Una riga di motivazione per candidato (da `archetipo wiki affected` su `.github/workflows/ci.yml`, `.github/workflows/full.yml`, `docs/PRD.md`):
+
+  - `operations/development` — afferma che `ci.yml` gira «a ogni `push`, con tre job indipendenti» e che il lint gira solo in `latest`: entrambe diventano false; deve anche accogliere la verifica locale e il gate di chiusura (AC-7). **update**, TASK-08.
+  - `decisions/universal-binary-platform` — le conseguenze operative dicono «La CI ha tre job» e la Verifica descrive i tre job a ogni push: la politica cambia e AC-6 vi richiede l'esito dell'esecuzione manuale. **update**, TASK-10.
+  - `references/prd` — conserva il PRD alla versione 1.7, che prescrive i tre job a ogni push; AC-9 la porta alla 1.8. È `reviewed`. **update**, TASK-07.
+  - `engineering/code-map` — elenca in modo esaustivo l'automazione di sviluppo («`.github/workflows/ci.yml` — la pipeline…») e cita `ci.yml` fra le fonti: il nuovo `full.yml` rende l'elenco incompleto. **update**, TASK-09.
+  - `overview` — dice solo che esiste «una pipeline di integrazione continua su GitHub Actions» e che le suite dei pacchetti sono «eseguite in CI (`.github/workflows/ci.yml`)»: resta vero, il job di `ci.yml` esegue i test. Nessun aggiornamento.
+  - `architecture/context-map` — tratta confini logici e stato degli ADR; non contiene affermazioni sulla pipeline né sui trigger, e ADR-017 resta `accepted`. Nessun aggiornamento.
+
+  `docs/wiki/index.md` non si scrive a mano: lo riscrive `archetipo wiki catalog` (TASK-11) dalle descrizioni aggiornate.
+
+  _Piano generato con ARchetipo Planning — 2026-12-18_
+tasks:
+  - id: TASK-01
+    title: Riscrivere .github/workflows/ci.yml come job unico Intel a ogni push di codice
+    type: Impl
+    status: DONE
+    body: |-
+      ## Objective
+      `.github/workflows/ci.yml` avvia, a ogni push su un ramo che tocca almeno un file fuori da `docs/`, `.archetipo/` e dai `.md`, un solo job su `macos-15-intel` con Xcode 16 che esegue lint, build dei pacchetti, test, build dell'app e build universale, e annulla l'esecuzione precedente dello stesso ramo.
+
+      ## Read
+      - `.github/workflows/ci.yml` — i job attuali `latest`, `minimum`, `intel`: il passo `Toolchain` del job `intel` (controllo `^Xcode 16\.` e `x86_64`) e i passi `Installa SwiftLint` e `Lint` del job `latest` vanno riusati alla lettera.
+      - `Scripts/build-and-test.sh` — fasi `packages-build`, `packages-test`, `app-build`, `app-universal` (righe 117-131: `app_universal` stampa `==> app universale: …` e fallisce se manca un'architettura).
+      - `Scripts/lint.sh` — esce con 2 se SwiftLint manca, quindi il passo di installazione deve precederlo.
+
+      ## Change
+      - `.github/workflows/ci.yml` — sostituire l'intero contenuto con il workflow sotto. I job `latest` e `minimum` **escono** da questo file (li ospiterà `full.yml` in TASK-02): copiarli prima in un punto sicuro, per esempio leggendoli da `git show HEAD:.github/workflows/ci.yml` in TASK-02.
+      - Non-obiettivi: nessuna modifica a `Scripts/`, `App/`, `Packages/`, `.swift-format`, `.swiftlint.yml`, al progetto Xcode; nessuna cache, nessuna azione esterna oltre a `actions/checkout@v4`; nessun commit in questo task (il commit A avviene in TASK-04).
+
+      ## Steps
+      1. Scrivere `.github/workflows/ci.yml` esattamente così (rientro di 2 spazi):
+         ```yaml
+         name: CI
+
+         # A ogni push di codice: un solo job su runner Intel, che parte subito (US-029).
+         # I tre job completi stanno in full.yml: avvio manuale, ogni settimana e sui tag.
+         on:
+           push:
+             branches:
+               - '**'
+             paths-ignore:
+               - 'docs/**'
+               - '.archetipo/**'
+               - '**.md'
+
+         concurrency:
+           group: ci-${{ github.ref }}
+           cancel-in-progress: true
+
+         jobs:
+           intel:
+             name: Intel x86_64 con Xcode 16 - lint, build, test, build universale
+             runs-on: macos-15-intel
+             timeout-minutes: 15
+             steps:
+               - uses: actions/checkout@v4
+               - name: Toolchain
+                 run: |
+                   xcodebuild -version
+                   swift --version
+                   uname -m
+                   xcodebuild -version | head -1 | grep -qE '^Xcode 16\.' || { echo "::error::attesa Xcode 16.x"; exit 1; }
+                   [ "$(uname -m)" = x86_64 ] || { echo "::error::attesa architettura x86_64"; exit 1; }
+               - name: Installa SwiftLint
+                 run: |
+                   command -v swiftlint || brew install swiftlint
+                   swiftlint version
+               - name: Lint
+                 run: Scripts/lint.sh
+               - name: Build dei pacchetti
+                 run: Scripts/build-and-test.sh packages-build
+               - name: Test
+                 run: Scripts/build-and-test.sh packages-test
+               - name: Build dell'app
+                 run: Scripts/build-and-test.sh app-build
+               - name: Build universale
+                 run: Scripts/build-and-test.sh app-universal
+         ```
+      2. Non aggiungere `tags:` sotto `push`: con il solo filtro `branches` il push di un tag non avvia questo workflow (lo avvia `full.yml`).
+
+      ## Verify
+      - Run (dalla radice del repository): `ruby -ryaml -e 'w=YAML.load_file(".github/workflows/ci.yml"); on=w[true]; abort("trigger") unless on.keys==["push"]; abort("branches") unless on["push"]["branches"]==["**"] && !on["push"].key?("tags"); abort("paths") unless on["push"]["paths-ignore"]==["docs/**",".archetipo/**","**.md"]; abort("concurrency") unless w["concurrency"]=={"group"=>"ci-${{ github.ref }}","cancel-in-progress"=>true}; abort("jobs") unless w["jobs"].keys==["intel"]; j=w["jobs"]["intel"]; abort("runner") unless j["runs-on"]=="macos-15-intel" && j["timeout-minutes"]==15; n=j["steps"].map{|s| s["name"]||s["uses"]}; abort("steps #{n}") unless n==["actions/checkout@v4","Toolchain","Installa SwiftLint","Lint","Build dei pacchetti","Test","Build dell'"'"'app","Build universale"]; puts "ci.yml ok"'`
+      - Expect: stampa `ci.yml ok` ed esce con 0.
+      - Run: `git diff --stat -- Scripts App Packages .swift-format .swiftlint.yml iMAGESurfer.xcodeproj`
+      - Expect: output vuoto.
+
+      ## Done
+      - [ ] AC-1 — `paths-ignore` contiene esattamente `docs/**`, `.archetipo/**`, `**.md`.
+      - [ ] AC-2 — un solo job, `macos-15-intel`, `Toolchain` che pretende Xcode 16 e `x86_64`, passi nell'ordine lint, build dei pacchetti, test, build dell'app, build universale.
+      - [ ] AC-3 — concorrenza `ci-${{ github.ref }}` con `cancel-in-progress: true`.
+      - [ ] AC-5 — `timeout-minutes: 15`.
+
+      ## Blockers
+      None.
+    ref: TASK-01
+  - id: TASK-02
+    title: Creare .github/workflows/full.yml con i tre job completi su richiesta, ogni settimana e sui tag
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-01
+    body: |-
+      ## Objective
+      Esiste il workflow `CI completa` (`.github/workflows/full.yml`) con i job `latest`, `minimum` e `intel`, avviato solo a mano, il lunedì alle 04:00 UTC sul ramo predefinito e al push di un tag `v*`, mai a un push ordinario.
+
+      ## Read
+      - `git show HEAD:.github/workflows/ci.yml` — i job `latest` (runner `xcode-27`, `timeout-minutes: 30`, passi `Toolchain` con `^Xcode 27\.` e `arm64`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale`) e `minimum` (runner `macos-15`, `timeout-minutes: 30`, `Toolchain` con `^Xcode 16\.` e `arm64`, `Build dei pacchetti`, `Test`, `Build dell'app`) come sono prima di questa spec.
+      - `.github/workflows/ci.yml` (dopo TASK-01) — i passi del job `intel`, da riprendere identici.
+
+      ## Change
+      - `.github/workflows/full.yml` — file nuovo.
+      - Non-obiettivi: nessuna modifica ai job `latest` e `minimum` rispetto a `HEAD` (stesso nome, runner, timeout, passi e comandi); nessun passo di firma, notarizzazione o `.dmg` sui tag (fuori dalla Tappa 1); nessun commit in questo task (il commit B avviene in TASK-04).
+
+      ## Steps
+      1. Scrivere l'intestazione:
+         ```yaml
+         name: CI completa
+
+         # I tre job completi (US-029): avvio manuale dalla scheda Actions, ogni lunedì alle 04:00 UTC
+         # sul ramo predefinito e su ogni tag di versione. A ogni push di codice gira solo ci.yml.
+         on:
+           workflow_dispatch:
+           schedule:
+             - cron: '0 4 * * 1'
+           push:
+             tags:
+               - 'v*'
+
+         concurrency:
+           group: ci-completa-${{ github.ref }}
+           cancel-in-progress: false
+
+         jobs:
+         ```
+      2. Sotto `jobs:` incollare **alla lettera** i blocchi `latest:` e `minimum:` presi da `git show HEAD:.github/workflows/ci.yml` (con il loro rientro di 2 spazi sotto `jobs:`).
+      3. Aggiungere il job `intel:` copiando il job `intel` di `.github/workflows/ci.yml` (TASK-01) con due sole differenze: `timeout-minutes: 45` invece di 15 (nessun vincolo di 15 minuti sulla pipeline completa, e il valore di US-005 per Intel era 45) e lo stesso `name:` `Intel x86_64 con Xcode 16 - lint, build, test, build universale`.
+
+      ## Verify
+      - Run (dalla radice): `ruby -ryaml -e 'w=YAML.load_file(".github/workflows/full.yml"); old=YAML.load(`git show HEAD:.github/workflows/ci.yml`); ci=YAML.load_file(".github/workflows/ci.yml"); on=w[true]; abort("trigger #{on.keys}") unless on.keys.sort==["push","schedule","workflow_dispatch"]; abort("cron") unless on["schedule"]==[{"cron"=>"0 4 * * 1"}]; abort("push") unless on["push"]=={"tags"=>["v*"]}; abort("concurrency") unless w["concurrency"]=={"group"=>"ci-completa-${{ github.ref }}","cancel-in-progress"=>false}; abort("jobs") unless w["jobs"].keys==["latest","minimum","intel"]; abort("latest") unless w["jobs"]["latest"]==old["jobs"]["latest"]; abort("minimum") unless w["jobs"]["minimum"]==old["jobs"]["minimum"]; i=w["jobs"]["intel"]; abort("intel") unless i["timeout-minutes"]==45 && i.reject{|k,_|k=="timeout-minutes"}==ci["jobs"]["intel"].reject{|k,_|k=="timeout-minutes"}; puts "full.yml ok"'`
+      - Expect: stampa `full.yml ok` ed esce con 0.
+
+      ## Done
+      - [ ] AC-4 — trigger `workflow_dispatch`, `schedule` `0 4 * * 1` e `push.tags` `v*`, nessun `push.branches`; job `latest` e `minimum` identici a quelli di US-005, job `intel` con gli stessi passi del job a ogni push.
+
+      ## Blockers
+      None.
+    ref: TASK-02
+  - id: TASK-03
+    title: Controllo locale prima del push - struttura dei due workflow e regressione di lint e comando unico
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-01
+      - TASK-02
+    body: |-
+      ## Objective
+      Prima di qualsiasi push, i due workflow superano i controlli strutturali e la verifica locale con l'Xcode più recente resta verde, senza modifiche a codice, test o script.
+
+      ## Read
+      - `.github/workflows/ci.yml`, `.github/workflows/full.yml` — dopo TASK-01 e TASK-02.
+      - Sezione `Baseline` del piano: lint verde in 3 s, comando unico verde in 61 s con `==> app universale: x86_64 arm64`.
+
+      ## Change
+      - Nessun file. Se un controllo fallisce, la correzione si fa nel task che possiede il file (TASK-01 o TASK-02), poi si ripete questo task.
+
+      ## Steps
+      1. Eseguire di nuovo i due comandi `ruby -ryaml -e …` del `Verify` di TASK-01 e di TASK-02.
+      2. Eseguire `Scripts/lint.sh`.
+      3. Eseguire `Scripts/build-and-test.sh` (fase `all`).
+      4. Eseguire `git diff --stat 01068fa -- App Packages Scripts .swift-format .swiftlint.yml iMAGESurfer.xcodeproj`.
+      5. Eseguire `git status --short` e annotare quali file sono modificati: oltre ai due workflow devono comparire solo le modifiche preesistenti dell'utente a `.archetipo/` (backlog, piano e spec di US-005, spec US-029), da **non** includere nei commit di questa spec.
+
+      ## Verify
+      - Run: `ruby -ryaml -e …` di TASK-01 e di TASK-02 — Expect: `ci.yml ok` e `full.yml ok`.
+      - Run: `Scripts/lint.sh` — Expect: `Lint: nessuna violazione`, uscita 0.
+      - Run: `Scripts/build-and-test.sh` — Expect: uscita 0, ultima riga utile `==> app universale: x86_64 arm64`.
+      - Run: `git diff --stat 01068fa -- App Packages Scripts .swift-format .swiftlint.yml iMAGESurfer.xcodeproj` — Expect: output vuoto.
+
+      ## Done
+      - [ ] AC-1, AC-2, AC-3, AC-4 — evidenza strutturale verde per entrambi i workflow.
+      - [ ] AC-8 — lint e comando unico verdi in locale con Xcode 27; nessuna differenza in codice, test, script e configurazioni di stile rispetto a `01068fa`.
+
+      ## Blockers
+      None.
+    ref: TASK-03
+  - id: TASK-04
+    title: Commit A e B su main - annullamento del push precedente e job unico Intel verde entro 15 minuti
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-03
+    body: |-
+      ## Objective
+      Sulla pipeline remota: l'esecuzione del commit A è annullata dal push del commit B, e l'esecuzione di B è verde con un solo job Intel, passi nell'ordine atteso, `x86_64 arm64` nella build universale, entro 15 minuti dalla sua creazione.
+
+      ## Read
+      - Sezione `Sequenza dei commit, fissata dal piano` della soluzione tecnica.
+      - Baseline: l'API pubblica `https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/...` risponde senza autenticazione; `gh` non è installato.
+
+      ## Change
+      - Due commit su `main` e due push su `origin/main`. Nessun file modificato oltre a quelli di TASK-01 e TASK-02.
+      - Non-obiettivi: mai `git add -A` o `git add .`; nessun commit di file sotto `.archetipo/`; nessun tag.
+
+      ## Steps
+      1. Commit A: `git add .github/workflows/ci.yml && git commit -m "ci(US-029): un solo job Intel a ogni push di codice, annullamento del push precedente"` (con la riga di attribuzione richiesta dall'ambiente), poi `git push origin main`. Annotare `A=$(git rev-parse HEAD)`.
+      2. Attendere che l'esecuzione di A esista e **non** sia conclusa, con un ciclo bloccante: `until curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs?head_sha=$A" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; sys.exit(0 if r and r[0]["status"] in ("queued","in_progress") else 1)'; do sleep 5; done` (timeout del comando 300000 ms).
+      3. Subito dopo, commit B: `git add .github/workflows/full.yml && git commit -m "ci(US-029): i tre job completi su richiesta, ogni settimana e sui tag di versione"` (con attribuzione), `git push origin main`. Annotare `B=$(git rev-parse HEAD)`.
+      4. Attendere la conclusione dell'esecuzione di B con un ciclo bloccante su `status == "completed"` (passo di 15 s; ripetere la chiamata se supera i 10 minuti del singolo comando; limite complessivo 30 minuti).
+      5. Leggere: `actions/runs?head_sha=$A` (atteso `conclusion: cancelled`), `actions/runs?head_sha=$B` (attesa **una sola** esecuzione, `name: CI`, `event: push`, `conclusion: success`; nessuna esecuzione `CI completa`), poi `actions/runs/<id di B>/jobs` (atteso un solo job, `runner_name` valorizzato, passi e conclusioni).
+      6. Calcolare la durata: `completed_at` del job meno `created_at` dell'esecuzione di B.
+      7. Leggere i log dei passi `Toolchain` e `Build universale` dalla pagina dell'esecuzione (`html_url`) — i log via API richiedono autenticazione: se l'agente non può aprirli, chiedere all'utente di confermare le due righe, oppure usare un token se l'ambiente ne espone uno (`GITHUB_TOKEN`). Annotare in un file di appunti nello scratchpad: id e URL delle due esecuzioni, SHA di A e B, durata, versione di Xcode stampata e riga `==> app universale: …`, per TASK-08 e TASK-10.
+
+      ## Verify
+      - Run: `curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs?head_sha=$A" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; print([(x["name"],x["conclusion"]) for x in r])'` — Expect: `[('CI', 'cancelled')]`.
+      - Run: `curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs?head_sha=$B" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; print([(x["name"],x["event"],x["conclusion"],x["id"]) for x in r])'` — Expect: una sola tupla `('CI', 'push', 'success', <id>)`.
+      - Run: `curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs/<id>/jobs" | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"]; print(len(j)); [print(x["name"],x["runner_name"],x["created_at"],x["completed_at"],[(s["name"],s["conclusion"]) for s in x["steps"]]) for x in j]'` — Expect: `1`, poi il job `Intel x86_64 con Xcode 16 - lint, build, test, build universale` con `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale` tutti `success` in quest'ordine.
+      - Expect: durata ≤ 15 minuti; log di `Toolchain` con `Xcode 16.` e `x86_64`; log di `Build universale` con `==> app universale: x86_64 arm64`.
+
+      ## Done
+      - [ ] AC-2 — un solo job, Intel, Xcode 16, passi nell'ordine e tutti `success`, `x86_64 arm64` nel log della build universale.
+      - [ ] AC-3 — esecuzione di A `cancelled` per effetto del push di B, esecuzione di B completata.
+      - [ ] AC-4 — nessuna esecuzione `CI completa` per i push di A e B.
+      - [ ] AC-5 — esecuzione di B verde e conclusa entro 15 minuti dalla creazione, attesa del runner compresa.
+
+      ## Blockers
+      - Il push su `origin/main` è richiesto dalla spec ed è la norma del progetto (commit diretti su `main`); se le credenziali di push non sono disponibili, fermarsi e chiederle all'utente.
+      - Se il passo `Lint` fallisce con diagnostiche dello `swift-format` di Xcode 16 che lo `swift-format` di Xcode 27 non dà (oppure `swift format` non esiste su Xcode 16), **fermarsi** e riportare all'utente le diagnostiche: AC-2 e AC-8 sono in conflitto e la scelta (per esempio un'eccezione dichiarata per il lint su Xcode 16) spetta a lui. Non modificare codice, script o configurazioni di stile.
+      - Se l'esecuzione di A si conclude prima del push di B, AC-3 non è provato dal vivo: annotarlo e lasciare la prova alla dimostrazione del revisore, con l'evidenza strutturale di TASK-03. Non creare commit artificiali per ripeterla.
+    ref: TASK-04
+  - id: TASK-05
+    title: Avvio manuale di CI completa sul commit B e registrazione dell'esito dei tre job
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-04
+    body: |-
+      ## Objective
+      Esiste un'esecuzione `CI completa` con `event: workflow_dispatch` su `main` al commit B, con tre job, e il suo esito per ciascun job è annotato, compreso un eventuale annullamento per mancanza di runner.
+
+      ## Read
+      - Appunti di TASK-04 (SHA di B).
+      - Baseline: un job arm64 senza runner si chiude da solo come `cancelled` dopo circa 15 minuti (esecuzione `50036734068`, job `Xcode 16 - build e test`: `steps` vuoti, `runner_name` vuoto).
+
+      ## Change
+      - Nessun file del repository. Un'esecuzione manuale del workflow su GitHub.
+      - Non-obiettivi: nessun nuovo commit prima dell'avvio, così l'esecuzione resta sul commit B.
+
+      ## Steps
+      1. Avviare il workflow: se l'ambiente espone `gh` autenticato, `gh workflow run full.yml --ref main`; altrimenti, se espone un token in `GITHUB_TOKEN`, `curl -s -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/workflows/full.yml/dispatches -d '{"ref":"main"}'`; altrimenti chiedere all'utente di aprire la scheda Actions, scegliere `CI completa` e premere `Run workflow` su `main`.
+      2. Attendere che compaia: ciclo bloccante su `actions/workflows/full.yml/runs?event=workflow_dispatch&branch=main` finché esiste un'esecuzione con `head_sha` uguale a B (passo 10 s, limite 15 minuti).
+      3. Attendere `status == "completed"` con un ciclo bloccante (passo 30 s; ripetere la chiamata oltre i 10 minuti del singolo comando; limite complessivo 90 minuti).
+      4. Leggere `actions/runs/<id>/jobs` e annotare per ciascuno dei tre job: nome, `runner_name`, `conclusion`, `started_at`, `completed_at`, e i passi con la loro conclusione. Classificare un job `cancelled` con `steps` vuoti e `runner_name` vuoto come «annullato per mancanza di runner». Se al limite di 90 minuti l'esecuzione non è conclusa, annotare lo stato osservato di ogni job (`queued` da N minuti) e riportarlo come tale.
+      5. Aggiungere al file di appunti di TASK-04: id, URL (`html_url`), SHA, evento, conclusione complessiva ed esito per job.
+
+      ## Verify
+      - Run: `curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/workflows/full.yml/runs?event=workflow_dispatch&branch=main" | python3 -c 'import json,sys; r=json.load(sys.stdin)["workflow_runs"]; print([(x["id"],x["head_sha"][:7],x["status"],x["conclusion"]) for x in r[:3]])'` — Expect: in testa un'esecuzione con lo SHA breve di B e `status: completed`.
+      - Run: `curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs/<id>/jobs" | python3 -c 'import json,sys; j=json.load(sys.stdin)["jobs"]; [print(x["name"],x["runner_name"],x["conclusion"],[(s["name"],s["conclusion"]) for s in x["steps"]]) for x in j]'` — Expect: tre righe, `Xcode più recente - lint, build, test, build universale`, `Xcode 16 - build e test`, `Intel x86_64 con Xcode 16 - lint, build, test, build universale`, ciascuna con il proprio esito.
+
+      ## Done
+      - [ ] AC-4 — l'avvio manuale produce un'esecuzione `CI completa` con i tre job.
+      - [ ] AC-6 — esito di ciascun job annotato, con l'eventuale annullamento per mancanza di runner riportato come tale; un annullamento di questo tipo non blocca la chiusura.
+
+      ## Blockers
+      - Senza `gh` autenticato né token l'avvio richiede l'utente: chiederglielo esplicitamente e attendere la sua conferma, poi riprendere dal passo 2.
+    ref: TASK-05
+  - id: TASK-06
+    title: PRD alla revisione 1.8 - nuovi trigger della pipeline in CI/CD & Deployment e in ADR-017
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      `docs/PRD.md` è alla revisione 1.8 e descrive i nuovi trigger: un job Intel a ogni push di codice, nessuna esecuzione per la sola documentazione, i tre job completi su avvio manuale, ogni settimana e sui tag, la verifica locale prima del push.
+
+      ## Read
+      - `docs/PRD.md` riga 5 (`**Versione:** 1.7`), riga 7 (nota `> **Revisione 1.7** …`, modello di stile), riga 531 (paragrafo `**Pipeline:**` di § *CI/CD & Deployment*), riga 555 (ADR-017, frase che comincia con «La pipeline verifica il binario universale»), riga 832 (piè di pagina `_Revisione 1.7 - 2026-12-16 (binario universale, ADR-017)_`).
+
+      ## Change
+      - `docs/PRD.md` — solo le cinque modifiche sotto. Non-obiettivi: nessun'altra sezione, nessun marcatore `<!-- archetipo:prd … -->` toccato, `**Data:**` invariata (la 1.7 non l'ha cambiata), § *Rischi Principali* invariato (la sua frase sulla pipeline resta vera).
+
+      ## Steps
+      1. Riga 5: `**Versione:** 1.7` → `**Versione:** 1.8`.
+      2. Inserire, prima della riga `> **Revisione 1.7** (2026-12-16) …` e separata da una riga vuota, la nota:
+         `> **Revisione 1.8** (2026-12-18) — Decisione operativa sulla pipeline, presa con la spec US-029 dopo che sulle prime quattro esecuzioni un job Apple Silicon è stato annullato tre volte senza che un runner lo prendesse in carico. A ogni push che tocca il codice gira **un solo job**, sul runner Intel con Xcode 16: lint, build dei pacchetti, test in \`x86_64\` nativo, build dell'app e build universale. Un push di sola documentazione non avvia nulla, e un nuovo push sullo stesso ramo annulla l'esecuzione ancora in corso. I **tre job completi** — Xcode più recente, Xcode 16 su Apple Silicon e Intel — girano su avvio manuale, una volta a settimana sul ramo principale e su ogni tag di versione. L'Xcode più recente è verificato in locale prima del push (§ *CI/CD & Deployment*, ADR-017).`
+         (scrivere i backtick veri al posto di \`.)
+      3. Riga 531: sostituire l'intero paragrafo `**Pipeline:** …` con:
+         `**Pipeline:** GitHub Actions su runner macOS, in due workflow. **A ogni push che tocca il codice** — almeno un file fuori da \`docs/\`, da \`.archetipo/\` e dai file \`.md\`; un push di sola documentazione non avvia nulla — gira un solo job sul runner Intel con Xcode 16, che parte subito: \`swift-format --lint\` e SwiftLint → build dei pacchetti SPM → test unitari in \`x86_64\` nativo → build del target applicativo → build universale verificata con \`lipo\` → XCUITest sui percorsi critici a tastiera → **test di iniezione di arresti** sui lotti, che verificano quale dei sei esiti si raggiunge da ogni punto di interruzione → **test sul corpus di file malformati**, che verificano che nessun file corrotto interrompa il caricamento della cartella. Un nuovo push sullo stesso ramo annulla l'esecuzione ancora in corso del precedente. **Pipeline completa**, su avvio manuale, una volta a settimana sul ramo principale e su ogni tag di versione, mai a un push ordinario: tre job, cioè l'Xcode più recente con la sequenza completa e la build universale, Xcode 16 su Apple Silicon, la versione minima dichiarata, e il runner Intel. Su ramo principale e prima di ogni rilascio, in aggiunta: **test di lunga durata** con soglie di fallimento dichiarate su occupazione di memoria di picco, crescita nel tempo, e numero di riconciliazioni prodotte da una raffica sintetica. **Verifica locale prima del push:** \`Scripts/lint.sh\` e \`Scripts/build-and-test.sh\` con l'Xcode più recente; una spec si chiude con la verifica locale verde, più il job a ogni push verde quando il commit di chiusura tocca il codice, mentre un commit di sola documentazione chiude senza pipeline. **Architetture e versioni (ADR-017):** il binario universale è verificato con \`lipo\` a ogni push di codice, sul runner Intel, dove i test si eseguono in \`x86_64\` nativo; l'Xcode più recente è coperto dalla verifica locale e dalla pipeline completa, Xcode 16 su Apple Silicon dalla sola pipeline completa, perché i runner Apple Silicon di GitHub possono restare in coda per ore mentre quello Intel parte entro pochi secondi. Il runner Intel di GitHub (\`macos-15-intel\`) è l'ultimo e ha un ritiro annunciato per il 2027: dopo, i test \`x86_64\` passano su un runner ospitato sul Mac Intel del progetto. Su tag di versione, oltre alla pipeline completa: build Release universale con hardened runtime, firma, notarizzazione, \`.dmg\` e pubblicazione come artefatto.`
+      4. Riga 555 (ADR-017): sostituire la frase `La pipeline verifica il binario universale ed esegue i test anche in \`x86_64\` su hardware Intel; quando GitHub ritirerà l'ultimo runner Intel, i test passano su un runner ospitato sul Mac Intel del progetto.` con:
+         `A ogni push di codice la pipeline verifica il binario universale ed esegue lint, build e test in \`x86_64\` nativo su hardware Intel con Xcode 16, in un solo job; l'Xcode più recente e Xcode 16 su Apple Silicon girano nella pipeline completa, avviata a mano, ogni settimana e sui tag di versione, e l'Xcode più recente anche nella verifica locale prima del push. Quando GitHub ritirerà l'ultimo runner Intel, i test passano su un runner ospitato sul Mac Intel del progetto.`
+         Il resto di ADR-017 resta invariato.
+      5. Dopo la riga `_Revisione 1.7 - 2026-12-16 (binario universale, ADR-017)_` aggiungere la riga `_Revisione 1.8 - 2026-12-18 (pipeline snella, ADR-017)_`.
+
+      ## Verify
+      - Run: `archetipo validate prd` — Expect: `"ok":true`, i tre controlli `passed`.
+      - Run: `grep -c "Revisione 1.8" docs/PRD.md` — Expect: `2` (nota e piè di pagina).
+      - Run: `grep -n "^\*\*Versione:\*\* 1.8$" docs/PRD.md` — Expect: una riga.
+      - Run: `grep -c "Ad ogni push" docs/PRD.md` — Expect: `0` (la vecchia prescrizione dei tre job a ogni push non resta da nessuna parte).
+      - Run: `grep -n "Pipeline completa\|Verifica locale prima del push" docs/PRD.md` — Expect: entrambe nel paragrafo `**Pipeline:**`.
+
+      ## Done
+      - [ ] AC-9 — PRD alla 1.8: intestazione, nota di revisione, § *CI/CD & Deployment* e ADR-017 descrivono il job Intel a ogni push di codice e i tre job su richiesta, ogni settimana e sui tag; piè di pagina aggiornato; `archetipo validate prd` verde.
+
+      ## Blockers
+      None.
+    ref: TASK-06
+  - id: TASK-07
+    title: Pagina Wiki references/prd alla versione conservata 1.8
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      La pagina Wiki `references/prd` conserva il PRD alla revisione 1.8, identico a `docs/PRD.md` a meno dei marcatori `<!-- archetipo:prd … -->`, con la cornice (descrizione, «Versione conservata», elenco delle revisioni) aggiornata, e torna `generated`.
+
+      ## Read
+      - `docs/wiki/references/prd.md` — frontmatter (`description`, `status: reviewed`, blocco `review`), riga 21 (`**Versione conservata: 1.7.** …`), elenco delle revisioni righe 23-29 (voce `- **1.7** — …`), e la copia del PRD da `# iMAGE Surfer - Product Requirements Document` in poi.
+      - `docs/PRD.md` dopo TASK-06.
+
+      ## Change
+      - `docs/wiki/references/prd.md` — cornice e copia del PRD. Non-obiettivi: nessun altro paragrafo della cornice; non modificare a mano il blocco `review`: usare `archetipo wiki reset`.
+
+      ## Steps
+      1. Eseguire `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset references/prd` (la pagina è `reviewed`; questo è il primo passo, prima di ogni modifica).
+      2. `description` nel frontmatter: sostituire `e dalla revisione 1.7 sul binario universale (ADR-017)` con `dalla revisione 1.7 sul binario universale (ADR-017) e dalla revisione 1.8 sui trigger della pipeline`.
+      3. Riga `**Versione conservata: 1.7.** …`: portare `1.7` a `1.8` e sostituire la chiusura `, e per una settima che prende la decisione di piattaforma.` con `, per una settima che prende la decisione di piattaforma e per un'ottava che cambia i trigger della pipeline.`
+      4. Dopo la voce `- **1.7** — …` aggiungere la voce: `- **1.8** — decisione operativa sulla pipeline, presa con US-029: a ogni push che tocca il codice gira un solo job sul runner Intel con Xcode 16 (lint, build, test in \`x86_64\` nativo, build dell'app e build universale), un push di sola documentazione non avvia nulla e un nuovo push annulla quello in corso; i tre job completi girano su avvio manuale, ogni settimana sul ramo principale e sui tag di versione; l'Xcode più recente è verificato in locale prima del push.` (backtick veri).
+      5. Riportare nella copia del PRD le stesse cinque modifiche di TASK-06, con lo stesso testo: `**Versione:** 1.8`, nota `> **Revisione 1.8** …` prima della 1.7, paragrafo `**Pipeline:**`, frase di ADR-017, piè di pagina `_Revisione 1.8 - 2026-12-18 (pipeline snella, ADR-017)_`.
+
+      ## Verify
+      - Run: `diff <(grep -v '^<!-- archetipo:prd ' docs/PRD.md) <(sed -n '/^# iMAGE Surfer - Product Requirements Document$/,$p' docs/wiki/references/prd.md)` — Expect: output vuoto (in baseline è vuoto).
+      - Run: `grep -n "Versione conservata: 1.8\|^- \*\*1.8\*\* —" docs/wiki/references/prd.md` — Expect: due righe.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` — Expect: `references/prd` con `state: generated`, `issues: null`.
+
+      ## Done
+      - [ ] AC-9 — la pagina `references/prd` conserva la versione 1.8, identica al PRD a meno dei marcatori, e riporta la voce di revisione 1.8.
+      - [ ] La pagina riporta `state: generated` in `archetipo wiki status`.
+
+      ## Blockers
+      None.
+    ref: TASK-07
+  - id: TASK-08
+    title: Pagina Wiki operations/development - due workflow, verifica locale prima del push e gate di chiusura di una spec
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-04
+      - TASK-06
+    body: |-
+      ## Objective
+      La pagina Wiki `operations/development` descrive i due workflow come sono, la verifica locale prima del push con l'Xcode più recente e il gate di chiusura di una spec, con l'evidenza delle esecuzioni di TASK-04, e riporta `state: generated`.
+
+      ## Read
+      - `docs/wiki/operations/development.md` — frontmatter (`description`, `sources`); sezione `state`, riga 127 (`la pipeline \`.github/workflows/ci.yml\`, che copre **solo** …`); sezione `build`, punto «Controllo preliminare in `x86_64` sotto Rosetta» (frase «spetta al job `intel` della CI»); sezione `deployment` righe 283-299 (tabella dei tre job, punto «Il lint gira solo in `latest`…», paragrafo «Prescritto dal PRD, non ancora presente»).
+      - `.github/workflows/ci.yml`, `.github/workflows/full.yml` — dopo TASK-01 e TASK-02.
+      - Appunti di TASK-04 — id, URL e SHA delle esecuzioni di A (annullata) e B (verde), durata, versione di Xcode.
+      - `docs/PRD.md` § *CI/CD & Deployment* dopo TASK-06, per attribuire al PRD ciò che è solo prescritto.
+
+      ## Change
+      - `docs/wiki/operations/development.md` — frontmatter, riga 127, il punto della sezione `build` sul controllo sotto Rosetta e la sezione `deployment` fino a `## Concetti collegati` esclusa. Non-obiettivi: nessun'altra sezione; i marcatori `<!-- archetipo:wiki section=… -->` restano dove sono; non modificare a mano il blocco `review`: usare `archetipo wiki reset`.
+
+      ## Steps
+      1. Eseguire `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset operations/development` (primo passo, prima di ogni modifica).
+      2. Frontmatter: in `description` sostituire `CI a tre job su GitHub Actions per il binario universale` con `CI su GitHub Actions con un job Intel a ogni push di codice e i tre job completi su richiesta, ogni settimana e sui tag`; in `sources`, dopo `.github/workflows/ci.yml`, aggiungere `- path: .github/workflows/full.yml` con `role: implementation`.
+      3. Riga 127: `- le pipeline \`.github/workflows/ci.yml\`, a ogni push di codice, e \`.github/workflows/full.yml\`, la pipeline completa, che coprono **solo** lint, build dei pacchetti, test, build dell'app e build universale.`
+      4. Sezione `build`, punto sul controllo sotto Rosetta: sostituire `spetta al job \`intel\` della CI` con `spetta al job a ogni push della CI, su \`macos-15-intel\``.
+      5. Sezione `deployment`: sostituire il paragrafo `**Pipeline esistente.**`, la tabella e i tre punti che la seguono con:
+         - `**Pipeline esistente.** Due workflow GitHub Actions richiamano gli stessi script usati in locale.` e una tabella `Workflow | Quando gira | Job | Passi` con due righe: `CI` (`.github/workflows/ci.yml`) — a ogni push su un ramo che modifica almeno un file fuori da `docs/`, da `.archetipo/` e dai file `.md` — `intel`, su `macos-15-intel`, Xcode 16, `x86_64` nativo, `timeout-minutes: 15` — `Toolchain`, `Installa SwiftLint`, `Lint`, `Build dei pacchetti`, `Test`, `Build dell'app`, `Build universale`; `CI completa` (`.github/workflows/full.yml`) — avvio manuale dalla scheda Actions, ogni lunedì alle 04:00 UTC sull'ultimo commit di `main`, push di un tag `v*` — `latest` su `xcode-27`, `minimum` su `macos-15`, `intel` su `macos-15-intel` — come la tabella attuale per `latest` e `minimum`, e per `intel` gli stessi passi del job a ogni push.
+         - Punto: un push di sola documentazione non avvia `CI`, e un nuovo push sullo stesso ramo annulla l'esecuzione di `CI` ancora in corso (concorrenza `ci-${{ github.ref }}` con `cancel-in-progress: true`); `CI completa` non si annulla da sola. Evidenza: l'esecuzione del commit A (id, URL) è `cancelled` per il push del commit B, e quella di B (id, URL) è verde con un solo job in N minuti dalla creazione — valori dagli appunti di TASK-04.
+         - Punto: motivo, con i dati della spec — i runner Apple Silicon `xcode-27` e `macos-15` sono rimasti in coda fino all'annullamento in tre esecuzioni su quattro di US-005, mentre `macos-15-intel` è sempre partito entro pochi secondi.
+         - Punto: il passo `Toolchain` stampa versione di Xcode, di Swift e architettura e **fallisce** se la versione principale (27 in `latest`, 16 in `minimum` e in entrambi gli `intel`) o l'architettura non è quella attesa; il passo `Installa SwiftLint` stampa la versione, non fissata. Il lint gira a ogni push con lo `swift-format` di Xcode 16 sul runner Intel, e con quello dell'Xcode più recente in locale e nel job `latest`. Nessuna cache; l'unica azione esterna è `actions/checkout@v4`.
+         - Punto: l'esecuzione settimanale e quella sui tag sono **configurate e non ancora osservate**; GitHub sospende le pianificazioni di un repository pubblico dopo 60 giorni senza attività.
+         - Punto invariato su `macos-15-intel` ultimo runner Intel e runner ospitato sul Mac Intel non ancora configurato.
+      6. Subito dopo, due paragrafi nuovi:
+         - `**Verifica locale prima del push.**` Sul Mac Apple Silicon con l'Xcode più recente, dalla radice: `Scripts/lint.sh` e `Scripts/build-and-test.sh` (blocco di codice `sh`). È l'unica verifica dell'Xcode più recente a ogni cambiamento, perché il job a ogni push usa Xcode 16.
+         - `**Gate di chiusura di una spec.**` Una spec si chiude con la verifica locale verde, più il job `CI` verde sul commit di chiusura quando quel commit tocca il codice. Un commit di sola documentazione (solo `docs/`, `.archetipo/` o file `.md`) non avvia la pipeline e chiude senza. Un esito di `CI completa` non è richiesto per chiudere, e un suo job annullato per mancanza di runner non blocca.
+      7. Paragrafo `**Prescritto dal PRD, non ancora presente.**`: sostituire `a ogni push iniezione di arresti e corpus malformato` con `a ogni push di codice iniezione di arresti e corpus malformato`; il resto invariato.
+
+      ## Verify
+      - Run: `grep -c "tre job indipendenti\|Il lint gira solo in" docs/wiki/operations/development.md` — Expect: `0`.
+      - Run: `awk '/section=deployment/,/^## Concetti collegati/' docs/wiki/operations/development.md | grep -c "Scripts/lint.sh\|Scripts/build-and-test.sh\|Gate di chiusura di una spec\|full.yml\|paths\|docs/"` — Expect: almeno `5`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` — Expect: `ok: true`, `findings: null`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` — Expect: `operations/development` con `state: generated`, `issues: null`.
+
+      ## Done
+      - [ ] AC-7 — la pagina documenta la verifica locale prima del push con l'Xcode più recente (`Scripts/lint.sh`, `Scripts/build-and-test.sh`) e il gate di chiusura: verifica locale verde, più il job a ogni push verde se il commit di chiusura tocca il codice; un commit di sola documentazione chiude senza pipeline.
+      - [ ] AC-1, AC-2, AC-3, AC-4 — la pagina descrive i due workflow come sono nei file, con l'evidenza delle esecuzioni di A e B.
+      - [ ] La pagina riporta `state: generated` in `archetipo wiki status`.
+
+      ## Blockers
+      None.
+    ref: TASK-08
+  - id: TASK-09
+    title: Pagina Wiki engineering/code-map - il nuovo workflow .github/workflows/full.yml
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      La pagina Wiki `engineering/code-map` elenca entrambi i workflow fra l'automazione di sviluppo e li cita fra le fonti, e riporta `state: generated`.
+
+      ## Read
+      - `docs/wiki/engineering/code-map.md` — `sources` nel frontmatter (voce `.github/workflows/ci.yml`), elenco «Automazione e configurazione di sviluppo, introdotte con US-005» (riga 86), paragrafo sull'ancoraggio delle fonti (riga 145, «Con US-005 si aggiungono …»).
+
+      ## Change
+      - `docs/wiki/engineering/code-map.md` — frontmatter `sources`, la voce di riga 86 più una voce nuova, una frase in coda al paragrafo di riga 145. Non-obiettivi: `description` e `coverage` invariati; nessun'altra sezione; non modificare a mano il blocco `review`: usare `archetipo wiki reset`.
+
+      ## Steps
+      1. Eseguire `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset engineering/code-map` (primo passo).
+      2. In `sources`, dopo `- path: .github/workflows/ci.yml` / `role: implementation`, aggiungere `- path: .github/workflows/full.yml` con `role: implementation`.
+      3. Sostituire la voce `- \`.github/workflows/ci.yml\` — la pipeline di integrazione continua, che richiama gli stessi script;` con due voci:
+         `- \`.github/workflows/ci.yml\` — il job a ogni push di codice, su runner Intel, che richiama gli stessi script;`
+         `- \`.github/workflows/full.yml\` — la pipeline completa a tre job, su avvio manuale, ogni settimana e sui tag di versione (US-029);`
+      4. In coda al paragrafo che comincia con «La pagina era ancorata alla radice del progetto» aggiungere la frase `Con US-029 si aggiunge \`.github/workflows/full.yml\`.`
+
+      ## Verify
+      - Run: `grep -c "full.yml" docs/wiki/engineering/code-map.md` — Expect: `3`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` — Expect: `ok: true`, `findings: null`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` — Expect: `engineering/code-map` con `state: generated`, `issues: null`.
+
+      ## Done
+      - [ ] La mappa del codice elenca `.github/workflows/ci.yml` e `.github/workflows/full.yml` con il loro ruolo, e `full.yml` è fra le fonti (sostiene AC-4).
+      - [ ] La pagina riporta `state: generated` in `archetipo wiki status`.
+
+      ## Blockers
+      None.
+    ref: TASK-09
+  - id: TASK-10
+    title: Pagina Wiki decisions/universal-binary-platform - politica dei trigger e esito della pipeline completa avviata a mano
+    type: Impl
+    status: DONE
+    dependencies:
+      - TASK-05
+      - TASK-06
+    body: |-
+      ## Objective
+      La pagina di decisione `decisions/universal-binary-platform` (ADR-017) descrive la nuova verifica in CI nelle conseguenze operative, con le alternative scartate, e la sua sezione Verifica riporta l'esecuzione a ogni push del commit B e l'esito, job per job, dell'esecuzione `CI completa` avviata a mano; la pagina riporta `state: generated`.
+
+      ## Read
+      - `docs/wiki/decisions/universal-binary-platform.md` — frontmatter (`description`, `sources`), sezione `consequences` (punto `**Operative.**` «La CI ha tre job…»), sezione `verification` (frase «L'adozione è verificata da US-005:», punto `**CI:**` con l'esecuzione `49845175099`).
+      - Appunti di TASK-04 e TASK-05 — id, URL, SHA, durata ed esiti.
+      - Sezione `Decisioni architetturali` del piano — alternative e tradeoff da registrare.
+
+      ## Change
+      - `docs/wiki/decisions/universal-binary-platform.md` — frontmatter, il primo punto di `**Operative.**`, la sezione Verifica. Non-obiettivi: `decision_status: accepted` invariato; sezioni `context`, `decision`, `alternatives` invariate (le alternative di quella sezione riguardano la piattaforma, non la CI); marcatori di sezione intatti; non modificare a mano il blocco `review`: usare `archetipo wiki reset`.
+
+      ## Steps
+      1. Eseguire `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset decisions/universal-binary-platform` (primo passo).
+      2. `description`: sostituire `e verifica su hardware Intel in CI` con `e verifica su hardware Intel con un job a ogni push di codice, più i tre job completi su richiesta, ogni settimana e sui tag`. In `sources`, dopo `.github/workflows/ci.yml`, aggiungere `- path: .github/workflows/full.yml` con `role: verification`.
+      3. Sostituire il punto `La CI ha tre job: …` di `**Operative.**` con:
+         - `A ogni push di codice la CI esegue **un solo job** su \`macos-15-intel\` con Xcode 16: lint, build dei pacchetti, test in \`x86_64\` nativo, build dell'app e build universale; un push di sola documentazione non avvia nulla. I **tre job completi** — l'Xcode più recente con la build universale, Xcode 16 su Apple Silicon e Intel — girano su avvio manuale, ogni settimana e sui tag di versione. L'Xcode più recente a ogni cambiamento è coperto dalla verifica locale prima del push (vedi [Sviluppo e operatività](/operations/development.md)). Decisione dell'utente del 2026-12-18, PRD 1.8, spec US-029.`
+         - `Motivo e alternative: i tre job a ogni push, come in US-005, sono scartati perché i runner Apple Silicon restavano in coda fino all'annullamento (tre esecuzioni su quattro, una sola verde dopo 4 tentativi in 18 ore); un solo job Apple Silicon a ogni push è scartato perché soffre la stessa coda e perderebbe \`x86_64\` e Xcode 16; un runner ospitato sul Mac Intel resta il piano di continuità. Costo accettato: a ogni push l'Xcode più recente e Xcode 16 su Apple Silicon non girano in CI.`
+      4. Sezione Verifica: la frase d'apertura diventa `L'adozione è verificata da US-005 e, per la pipeline attuale, da US-029:`. Il punto `**CI:**` diventa storico: comincia con `Con la pipeline di US-005, ` e resta per il resto invariato. Aggiungere dopo di esso:
+         - `**CI a ogni push (US-029):**` id e URL dell'esecuzione `CI` del commit B, SHA breve, un solo job su `macos-15-intel` con Xcode 16.x (versione letta in `Toolchain`), tutti i passi `success`, `x86_64 arm64` nella build universale, durata dalla creazione; l'esecuzione del commit A annullata dal push di B.
+         - `**Pipeline completa avviata a mano (US-029):**` id e URL dell'esecuzione `workflow_dispatch`, SHA breve, e per ciascuno dei tre job il nome, il runner e l'esito; un job annullato senza runner è scritto come `annullato per mancanza di runner`, senza presentarlo come fallimento del codice.
+      5. Nell'elenco **Non verificato** aggiungere: `le esecuzioni settimanale e sui tag di \`CI completa\`, configurate e non ancora osservate.`
+
+      ## Verify
+      - Run: `awk '/section=verification/,/^## Concetti collegati/' docs/wiki/decisions/universal-binary-platform.md | grep -c "workflow_dispatch\|US-029\|actions/runs/"` — Expect: almeno `3`.
+      - Run: `grep -c "La CI ha tre job" docs/wiki/decisions/universal-binary-platform.md` — Expect: `0`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` — Expect: `ok: true`, `findings: null` (i marcatori di decisione sono intatti).
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` — Expect: `decisions/universal-binary-platform` con `state: generated`, `issues: null`.
+
+      ## Done
+      - [ ] AC-6 — la sezione Verifica riporta l'esecuzione dei tre job completi avviata a mano sul commit B, con l'esito di ogni job e l'eventuale annullamento per mancanza di runner riportato come tale.
+      - [ ] AC-2, AC-5 — la sezione Verifica riporta l'esecuzione a ogni push del commit B, verde, con un solo job Intel e la durata.
+      - [ ] La pagina riporta `state: generated` in `archetipo wiki status`.
+
+      ## Blockers
+      None.
+    ref: TASK-10
+  - id: TASK-11
+    title: Commit C di sola documentazione - indice della Wiki, push e nessuna esecuzione della pipeline
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+    body: |-
+      ## Objective
+      La documentazione della spec è committata e pushata in un commit che tocca solo `docs/` e file `.md`, e quel push non avvia alcuna esecuzione, né `CI` né `CI completa`.
+
+      ## Read
+      - `docs/wiki/index.md` — scritto solo dalla CLI (`archetipo wiki catalog`), mai a mano.
+      - Appunti di TASK-04 e TASK-05.
+
+      ## Change
+      - `docs/wiki/index.md` (e `docs/wiki/log.md` se la CLI lo aggiorna) tramite `archetipo wiki catalog`; un commit su `main` con soli `docs/PRD.md` e `docs/wiki/`; un push.
+      - Non-obiettivi: nessun file fuori da `docs/` nel commit, quindi nessun file sotto `.archetipo/` e nessun workflow; mai `git add -A`.
+
+      ## Steps
+      1. Eseguire `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`.
+      2. Eseguire `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` e `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status`.
+      3. `git add docs/PRD.md docs/wiki && git diff --cached --name-only` — controllare che ogni percorso cominci con `docs/`.
+      4. `git commit -m "docs(US-029): PRD 1.8 e pagine Wiki della pipeline snella"` (con la riga di attribuzione richiesta dall'ambiente), `git push origin main`, `C=$(git rev-parse HEAD)`.
+      5. Attendere 180 secondi in un solo comando (`sleep 180`, timeout 240000 ms), poi interrogare l'API.
+
+      ## Verify
+      - Run: `git show --name-only --format= $C | grep -v '^docs/'` — Expect: output vuoto.
+      - Run: `curl -s "https://api.github.com/repos/alessandro-giardina/iMAGE_Surfer/actions/runs?head_sha=$C" | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_count"])'` — Expect: `0`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` — Expect: `ok: true`, `findings: null`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status` — Expect: `references/prd`, `operations/development`, `decisions/universal-binary-platform`, `engineering/code-map` in `state: generated`; le sei pagine non toccate nello stato di baseline.
+      - Run: `grep -n "operations/development.md\|decisions/universal-binary-platform.md" docs/wiki/index.md` — Expect: le due voci riportano le nuove descrizioni.
+
+      ## Done
+      - [ ] AC-1 — un push di sola documentazione su `main` non avvia alcuna esecuzione (`total_count: 0` dopo 3 minuti).
+      - [ ] AC-7 — il commit di chiusura di sola documentazione chiude senza pipeline, come prescrive il gate.
+      - [ ] Indice della Wiki rigenerato dalla CLI con le descrizioni aggiornate.
+
+      ## Blockers
+      - Push su `origin/main`: come in TASK-04, se le credenziali non sono disponibili fermarsi e chiederle all'utente.
+    ref: TASK-11
+  - id: TASK-12
+    title: Gate finale di US-029 - regressione locale, evidenze remote, Wiki e PRD, tutti i task DONE prima della revisione
+    type: Test
+    status: DONE
+    dependencies:
+      - TASK-01
+      - TASK-02
+      - TASK-03
+      - TASK-04
+      - TASK-05
+      - TASK-06
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+      - TASK-11
+    body: |-
+      ## Objective
+      Ogni criterio di accettazione ha la sua evidenza verificata di nuovo sullo stato finale di `main`, e la spec passa alla revisione solo con tutti i task `DONE`.
+
+      ## Read
+      - Sezioni `Baseline` e `Mappa delle evidenze di accettazione` del piano.
+      - Appunti di TASK-04 e TASK-05 (SHA di A, B, C; id delle esecuzioni).
+
+      ## Change
+      - Nessun file. Se un controllo fallisce, riaprire il task che possiede il file, correggere lì e ripetere questo gate.
+
+      ## Steps
+      1. Struttura: rieseguire i comandi `ruby -ryaml -e …` del `Verify` di TASK-01 e TASK-02.
+      2. Regressione locale con Xcode 27: `Scripts/lint.sh`, poi `Scripts/build-and-test.sh`.
+      3. Nessuna modifica a codice, test, script e configurazioni di stile: `git diff --stat 01068fa -- App Packages Scripts .swift-format .swiftlint.yml iMAGESurfer.xcodeproj`.
+      4. PRD: `archetipo validate prd` e il confronto con lo specchio `diff <(grep -v '^<!-- archetipo:prd ' docs/PRD.md) <(sed -n '/^# iMAGE Surfer - Product Requirements Document$/,$p' docs/wiki/references/prd.md)`.
+      5. Wiki: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` e `status`.
+      6. Remoto, dall'API pubblica: `actions/runs?head_sha=<A>` (`CI`, `cancelled`), `actions/runs?head_sha=<B>` (una sola esecuzione `CI`, `push`, `success`, durata ≤ 15 minuti), esecuzione `workflow_dispatch` di `CI completa` su B (`completed`, tre job con esito annotato in Wiki), `actions/runs?head_sha=<C>` (`total_count: 0`).
+      7. Segnare questo task `DONE` con la CLI, poi da `/Users/gia/iMAGE_Surfer` eseguire `archetipo spec show US-029` e controllare che nessun task sia `TODO`. Solo allora chiedere la revisione con `archetipo spec review US-029`.
+
+      ## Verify
+      - Run: comandi `ruby` di TASK-01 e TASK-02 — Expect: `ci.yml ok`, `full.yml ok`.
+      - Run: `Scripts/lint.sh` — Expect: `Lint: nessuna violazione`, uscita 0.
+      - Run: `Scripts/build-and-test.sh` — Expect: uscita 0, `==> app universale: x86_64 arm64`.
+      - Run: `git diff --stat 01068fa -- App Packages Scripts .swift-format .swiftlint.yml iMAGESurfer.xcodeproj` — Expect: vuoto.
+      - Run: `archetipo validate prd` — Expect: `"ok":true`. Run: il `diff` dello specchio — Expect: vuoto.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate` — Expect: `ok: true`, `findings: null`. Run: `… status` — Expect: le quattro pagine di `wiki_impact.update` in `state: generated`, nessuna pagina con `issues`.
+      - Run: le quattro interrogazioni del passo 6 — Expect: i valori indicati.
+      - Run (da `/Users/gia/iMAGE_Surfer`, dopo aver segnato questo task): `archetipo spec show US-029 | python3 -c 'import json,sys; t=json.load(sys.stdin)["data"]["tasks"]; print([x["id"] for x in t if x["status"]!="DONE"])'` — Expect: `[]`.
+
+      ## Done
+      - [ ] AC-1 — nessuna esecuzione per il commit C di sola documentazione.
+      - [ ] AC-2 — esecuzione `CI` di B con un solo job Intel, Xcode 16, passi nell'ordine tutti `success`, `x86_64 arm64`.
+      - [ ] AC-3 — esecuzione di A `cancelled` per il push di B.
+      - [ ] AC-4 — `CI completa` solo su avvio manuale, settimana e tag (struttura), avviata a mano con tre job, mai per i push di A, B, C.
+      - [ ] AC-5 — esecuzione di B verde entro 15 minuti dalla creazione.
+      - [ ] AC-6 — esito dei tre job dell'avvio manuale riportato nella Verifica di `decisions/universal-binary-platform`.
+      - [ ] AC-7 — verifica locale e gate di chiusura documentati in `operations/development`.
+      - [ ] AC-8 — lint e comando unico verdi in locale con Xcode 27, nessuna modifica a codice, test e script.
+      - [ ] AC-9 — PRD 1.8 valido e specchio identico in `references/prd`.
+      - [ ] `archetipo spec show US-029` non riporta alcun task diverso da `DONE` prima di `archetipo spec review US-029`.
+
+      ## Blockers
+      None.
+    ref: TASK-12
