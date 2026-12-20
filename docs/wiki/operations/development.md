@@ -2,7 +2,7 @@
 type: operations
 title: Sviluppo e operatività
 description: Build, test, esecuzione e distribuzione di iMAGE Surfer; esiste la toolchain di prodotto - progetto Xcode sopra sette pacchetti SPM, comando unico Scripts/build-and-test.sh, Scripts/lint.sh e CI su GitHub Actions con un job Intel a ogni push di codice e i tre job completi su richiesta, ogni settimana e sui tag - accanto alle toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/
-status: generated
+status: reviewed
 sources:
     - path: iMAGESurfer.xcodeproj
       role: implementation
@@ -28,6 +28,11 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
+review:
+    content_hash: sha256:8e61b0bfcdba3754a61aca9dba474e7f338e6837e4c3dc4cb7e83429efdb4545
+    evidence_revision: 63a22d9632cd2b2c5940a569cc96561c2df5a5c2
+    evidence_hash: sha256:73301fd64cae00f83e8a7c4c4baa68c476dedb70717088681b6c5033c86336f9
+    reviewed_at: "2026-12-20T11:06:26Z"
 ---
 # Sviluppo e operatività
 

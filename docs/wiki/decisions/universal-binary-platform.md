@@ -2,7 +2,7 @@
 type: decision
 title: Binario universale, Apple Silicon come piattaforma di riferimento
 description: ADR-017 dal PRD 1.7; un solo binario arm64 e x86_64 con macOS 15 come minimo, API successive solo dietro un controllo di disponibilità con alternativa, prestazioni su Intel non misurate e verifica su hardware Intel con un job a ogni push di codice, più i tre job completi su richiesta, ogni settimana e sui tag
-status: generated
+status: reviewed
 decision_status: accepted
 sources:
     - path: docs/PRD.md
@@ -15,6 +15,11 @@ sources:
       role: verification
     - path: .github/workflows/full.yml
       role: verification
+review:
+    content_hash: sha256:8308e5a17cd7f9c1575eb3a54a03c95ea9291bdb06927bc07bdcd3a5db7d40cc
+    evidence_revision: 63a22d9632cd2b2c5940a569cc96561c2df5a5c2
+    evidence_hash: sha256:00277ffdbdf1d6f9ab02f781c142872045a6a10df4c05b66e765110ff41ebcf9
+    reviewed_at: "2026-12-20T11:06:26Z"
 ---
 # Binario universale, Apple Silicon come piattaforma di riferimento
 

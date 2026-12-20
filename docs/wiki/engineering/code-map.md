@@ -2,7 +2,7 @@
 type: code-map
 title: Mappa del codice
 description: Crosswalk fisico da domini a codice; un target applicativo sottile sotto App e sette pacchetti di prodotto scheletro sotto Packages, con il solo marcatore del modulo e senza logica di dominio, accanto ai quattro banchi di verifica usa-e-getta dei cancelli n°1, n°2, n°3 e n°4, fuori da ogni dominio di prodotto
-status: generated
+status: reviewed
 sources:
     - path: App
       role: implementation
@@ -30,7 +30,8 @@ coverage:
     - kind: boundary
       path: App
       status: mapped
-      pages: [engineering/code-map]
+      pages:
+        - engineering/code-map
       note: Target applicativo sottile, solo ciclo di vita e finestra (App/iMAGESurferApp.swift, App/RootView.swift).
     - kind: boundary
       path: Packages
@@ -39,12 +40,19 @@ coverage:
     - kind: boundary
       path: Scripts
       status: mapped
-      pages: [engineering/code-map, operations/development]
+      pages:
+        - engineering/code-map
+        - operations/development
       note: Automazione di sviluppo, non codice di prodotto - il comando unico di build e test (build-and-test.sh) e il lint (lint.sh), richiamati anche dalla CI.
     - kind: boundary
       path: Spikes
       status: excluded
       note: Banco di verifica usa-e-getta dei cancelli tecnici (oggi Spikes/01-scale-memory, cancello n°1, Spikes/02-fsevents-identity, cancello n°2, Spikes/03-xmp-roundtrip, cancello n°3, e Spikes/04-crash-recovery, cancello n°4), deliberatamente fuori dalla mappa dei domini di prodotto e da non riusare; la conoscenza durevole che ne deriva è in decisions/work-admission-budget, in decisions/file-identity-primitives, in decisions/volume-class-observation, in decisions/xmp-sidecar-write-protocol e in decisions/recoverable-file-batches.
+review:
+    content_hash: sha256:44876b414fa9a3e5c1d42fc9b1026a25d585d1bfdda726b5ebab53af01c96eb9
+    evidence_revision: 63a22d9632cd2b2c5940a569cc96561c2df5a5c2
+    evidence_hash: sha256:93a559e4eb388373ac2d89ec4e79aeea91aecb5bd6c6c5fcc3f42137f0c96f1e
+    reviewed_at: "2026-12-20T11:06:26Z"
 ---
 # Mappa del codice
 
