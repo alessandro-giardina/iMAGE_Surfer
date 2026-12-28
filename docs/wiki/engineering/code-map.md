@@ -1,8 +1,8 @@
 ---
 type: code-map
 title: Mappa del codice
-description: Crosswalk fisico da domini a codice; un target applicativo sottile sotto App e sette pacchetti di prodotto scheletro sotto Packages, con il solo marcatore del modulo e senza logica di dominio, accanto ai quattro banchi di verifica usa-e-getta dei cancelli n°1, n°2, n°3 e n°4, fuori da ogni dominio di prodotto
-status: reviewed
+description: Crosswalk fisico da domini a codice; un target applicativo sottile sotto App e sette pacchetti di prodotto sotto Packages, di cui Catalog e Access con il primo comportamento, DesignSystem con i componenti condivisi e quattro con il solo marcatore del modulo, accanto ai quattro banchi di verifica usa-e-getta dei cancelli n°1, n°2, n°3 e n°4, fuori da ogni dominio di prodotto
+status: generated
 sources:
     - path: App
       role: implementation
@@ -32,11 +32,11 @@ coverage:
       status: mapped
       pages:
         - engineering/code-map
-      note: Target applicativo sottile, solo ciclo di vita e finestra (App/iMAGESurferApp.swift, App/RootView.swift).
+      note: Target applicativo sottile - ciclo di vita, finestra unica, comandi della cartella (App/Commands) e apertura dal Dock (AppDelegate, App/Info.plist).
     - kind: boundary
       path: Packages
       status: partial
-      note: Sette pacchetti scheletro (Catalog, Metadata, Thumbnails, Work, Access, DerivedCache, DesignSystem) con il solo marcatore del modulo e un test; la pagina di dominio nasce con la prima spec che vi aggiunge comportamento. DesignSystem contiene il primo componente condiviso EmptyStateView.
+      note: Catalog e Access hanno comportamento e sono descritti in domains/folder-catalog; gli altri cinque pacchetti non hanno logica di dominio - Metadata, Thumbnails, Work e DerivedCache con il solo marcatore del modulo, DesignSystem con soli componenti condivisi.
     - kind: boundary
       path: Scripts
       status: mapped
@@ -48,11 +48,6 @@ coverage:
       path: Spikes
       status: excluded
       note: Banco di verifica usa-e-getta dei cancelli tecnici (oggi Spikes/01-scale-memory, cancello n°1, Spikes/02-fsevents-identity, cancello n°2, Spikes/03-xmp-roundtrip, cancello n°3, e Spikes/04-crash-recovery, cancello n°4), deliberatamente fuori dalla mappa dei domini di prodotto e da non riusare; la conoscenza durevole che ne deriva è in decisions/work-admission-budget, in decisions/file-identity-primitives, in decisions/volume-class-observation, in decisions/xmp-sidecar-write-protocol e in decisions/recoverable-file-batches.
-review:
-    content_hash: sha256:44876b414fa9a3e5c1d42fc9b1026a25d585d1bfdda726b5ebab53af01c96eb9
-    evidence_revision: 63a22d9632cd2b2c5940a569cc96561c2df5a5c2
-    evidence_hash: sha256:93a559e4eb388373ac2d89ec4e79aeea91aecb5bd6c6c5fcc3f42137f0c96f1e
-    reviewed_at: "2026-12-20T11:06:26Z"
 ---
 # Mappa del codice
 
@@ -60,18 +55,18 @@ review:
 
 ## Da dominio a codice
 
-**Esiste lo scheletro del prodotto, ma nessun dominio ha ancora comportamento.** Dalla spec US-005 il repository contiene un target applicativo Xcode sottile (`iMAGESurfer.xcodeproj`, sorgenti sotto `App/`) sopra sette pacchetti SPM locali sotto `Packages/`. Ogni pacchetto ha un manifest proprio, un solo sorgente con il marcatore del modulo (`public enum <Nome>Module`) e una suite Swift Testing che ne prova il collegamento; nessun pacchetto contiene logica di dominio, dati posseduti o integrazioni, e nessuno dipende da un altro. I nomi dei pacchetti sono quelli dei contesti previsti dal PRD, ma **nessun contesto è delimitato dal codice**: vedi [Mappa dei contesti](/architecture/context-map.md).
+**Un solo dominio ha comportamento: il [Catalogo della cartella](/domains/folder-catalog.md).** Lo introduce US-006, con la lettura della cartella in `Access` e la classificazione in `Catalog`. Dalla spec US-005 il repository contiene un target applicativo Xcode sottile (`iMAGESurfer.xcodeproj`, sorgenti sotto `App/`) sopra sette pacchetti SPM locali sotto `Packages/`. Ogni pacchetto ha un manifest proprio, un sorgente con il marcatore del modulo (`public enum <Nome>Module`) e una suite Swift Testing. `Metadata`, `Thumbnails`, `Work` e `DerivedCache` si fermano lì; nessun pacchetto possiede dati persistenti, e la sola dipendenza fra pacchetti è quella di `Catalog` da `Access`. I nomi dei pacchetti sono quelli dei contesti previsti dal PRD, ma **nessun contesto è delimitato dal codice**: vedi [Mappa dei contesti](/architecture/context-map.md).
 
 | Dominio | UI | Punti di ingresso | Logica applicativa/dominio | Dati posseduti | Integrazioni | Test | Pagina Wiki |
 |---|---|---|---|---|---|---|---|
-| Applicazione (target `iMAGESurfer`) | `App/RootView.swift`: finestra con lo stato vuoto «Nessuna cartella aperta» | `App/iMAGESurferApp.swift` (`@main`, `WindowGroup("iMAGE Surfer")`) | — | — | i sette pacchetti, come prodotti locali | nessuno (XCUITest rinviato) | — |
-| Catalogo cartella | — | — | `Packages/Catalog/Sources/Catalog`, solo il marcatore | — | — | `Packages/Catalog/Tests/CatalogTests` | — |
+| Applicazione (target `iMAGESurfer`) | `App/RootView.swift`: griglia con l'indicazione, stati vuoti, trascinamento e avviso | `App/iMAGESurferApp.swift` (`@main`, finestra unica `Window("iMAGE Surfer", id: "main")`, `AppDelegate` per gli elementi consegnati dal Dock); `App/Commands/FolderCommands.swift` (⌘O e ⇧⌘W); `App/Info.plist` (tipi accettati dal Dock) | — | — | i sette pacchetti, come prodotti locali | nessuno (XCUITest rinviato) | — |
+| Catalogo cartella | `App/RootView.swift` | `FolderSession.open(_:)` | `Packages/Catalog/Sources/Catalog`: `FolderContents` classifica e conta, `FolderSession` custodisce la cartella aperta | — | `Access`, tramite `FolderReading` | `Packages/Catalog/Tests/CatalogTests`, `Tests/Fixtures/mixed-folder` | [Catalogo della cartella](/domains/folder-catalog.md) |
 | Metadati | — | — | `Packages/Metadata/Sources/Metadata`, solo il marcatore | — | — | `Packages/Metadata/Tests/MetadataTests` | — |
 | Anteprime | — | — | `Packages/Thumbnails/Sources/Thumbnails`, solo il marcatore | — | — | `Packages/Thumbnails/Tests/ThumbnailsTests` | — |
 | Ammissione del lavoro | — | — | `Packages/Work/Sources/Work`, solo il marcatore | — | — | `Packages/Work/Tests/WorkTests` | — |
-| Accesso al filesystem | — | — | `Packages/Access/Sources/Access`, solo il marcatore | — | — | `Packages/Access/Tests/AccessTests` | — |
+| Accesso al filesystem | — | `FolderReading` | `Packages/Access/Sources/Access`: `FolderReader`, l'unico punto del prodotto che legge la cartella; nessuna scrittura, nessun bookmark | — | Foundation (`FileManager`, chiavi di risorsa) | `Packages/Access/Tests/AccessTests` | contratto descritto in [Catalogo della cartella](/domains/folder-catalog.md) |
 | Cache derivata | — | — | `Packages/DerivedCache/Sources/DerivedCache`, solo il marcatore | — | — | `Packages/DerivedCache/Tests/DerivedCacheTests` | — |
-| Interfaccia (componenti condivisi) | `Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift` | — | `Packages/DesignSystem/Sources/DesignSystem`, marcatore ed `EmptyStateView` | — | — | `Packages/DesignSystem/Tests/DesignSystemTests` | — |
+| Interfaccia (componenti condivisi) | `EmptyStateView.swift` e `ImageGridView.swift` in `Packages/DesignSystem/Sources/DesignSystem` | — | nessuna: soli componenti | — | — | `Packages/DesignSystem/Tests/DesignSystemTests` | — |
 
 L'elenco dei pacchetti del PRD (§ *Project Structure*) comprende anche `Sidecar`, `Duplicates`, `Quality`, `FileOps` e `DurableState`: **non esistono ancora** e nascono con la prima spec che li usa. Ogni pacchetto si aggiunge come directory sotto `Packages/` con un proprio `Package.swift`; il comando di build e test lo scopre da sé (vedi [Sviluppo e operatività](/operations/development.md)). `Spikes/` non anticipa la struttura del prodotto: ciascun banco ha una struttura propria, una libreria (`BenchKit`, `ProbeKit`, `XMPKit` o `CrashKit`) più eseguibili, pensata per verificare un cancello e non per essere riusata. Attribuzione: [PRD di iMAGE Surfer](/references/prd.md).
 
@@ -79,7 +74,14 @@ L'elenco dei pacchetti del PRD (§ *Project Structure*) comprende anche `Sidecar
 
 ## Codice condiviso
 
-Nel prodotto, un solo componente: `EmptyStateView` di `DesignSystem` (`Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift`), lo stato vuoto con titolo e simbolo, usato da `App/RootView.swift`. Il target applicativo dipende dai pacchetti e mai il contrario; nessun pacchetto dipende da un altro. Nessun codice condiviso fra il prodotto e i banchi. Nessuno nemmeno fra i quattro banchi: ciascuno ha la propria libreria, `BenchKit` in `Spikes/01-scale-memory/`, `ProbeKit` in `Spikes/02-fsevents-identity/`, `XMPKit` in `Spikes/03-xmp-roundtrip/` e `CrashKit` in `Spikes/04-crash-recovery/`, e nessuno dipende dagli altri. Le poche parti riprese da un banco precedente sono copiate, non importate: il banco n°4 ha ripreso dal n°1 il blocco del manifest per i soli Command Line Tools e due funzioni di supporto dei test; il banco n°2 ha ripreso dal n°4 lo stesso blocco del manifest, l'impronta dell'host `HostFingerprint` e gli helper dei test che leggono `RESULT.md`; il banco n°3 ha ripreso dal n°2 il blocco del manifest, `HostFingerprint`, `ProcessRunner`, lo schema del manifest delle fixture e gli helper dei test che leggono `RESULT.md`.
+Nel prodotto, due componenti di `DesignSystem`, usati da `App/RootView.swift`:
+
+- `EmptyStateView`, lo stato vuoto con titolo e simbolo;
+- `ImageGridView`, la griglia: ponte SwiftUI su `NSCollectionView`, una cella con segnaposto e nome per elemento. Riceve identificatore e nome, e non conosce `Catalog`.
+
+Il target applicativo dipende dai pacchetti e mai il contrario. Fra i pacchetti esiste una sola dipendenza, `Catalog` da `Access`. Ogni lettura della cartella passa da `Packages/Access`: lo impone la regola di lint `filesystem_only_in_access`.
+
+ Nessun codice condiviso fra il prodotto e i banchi. Nessuno nemmeno fra i quattro banchi: ciascuno ha la propria libreria, `BenchKit` in `Spikes/01-scale-memory/`, `ProbeKit` in `Spikes/02-fsevents-identity/`, `XMPKit` in `Spikes/03-xmp-roundtrip/` e `CrashKit` in `Spikes/04-crash-recovery/`, e nessuno dipende dagli altri. Le poche parti riprese da un banco precedente sono copiate, non importate: il banco n°4 ha ripreso dal n°1 il blocco del manifest per i soli Command Line Tools e due funzioni di supporto dei test; il banco n°2 ha ripreso dal n°4 lo stesso blocco del manifest, l'impronta dell'host `HostFingerprint` e gli helper dei test che leggono `RESULT.md`; il banco n°3 ha ripreso dal n°2 il blocco del manifest, `HostFingerprint`, `ProcessRunner`, lo schema del manifest delle fixture e gli helper dei test che leggono `RESULT.md`.
 
 Dentro ciascun banco la libreria è condivisa dai suoi eseguibili e dalla sua suite di test: `BenchKit` da `gen-dataset`, `bench` e `BenchKitTests`; `ProbeKit` da `fsbench` e `ProbeKitTests`; `XMPKit` da `xmpbench`, `xmpwriter` e `XMPKitTests`; `CrashKit` da `crashbench` e `CrashKitTests`. È materiale di verifica interno ai banchi e non va condiviso con il prodotto.
 
@@ -87,7 +89,9 @@ Dentro ciascun banco la libreria è condivisa dai suoi eseguibili e dalla sua su
 
 ## Codice non mappato
 
-Fuori dalla mappa dei domini, per scelta, stanno l'automazione di sviluppo e i quattro banchi di verifica.
+Fuori dalla mappa dei domini, per scelta, stanno l'automazione di sviluppo, il materiale di prova e i quattro banchi di verifica.
+
+`Tests/Fixtures/` contiene il materiale di prova condiviso dalle suite dei pacchetti: oggi `mixed-folder/`, usata da `AccessTests` e `CatalogTests` e descritta in `Tests/Fixtures/README.md`.
 
 Automazione e configurazione di sviluppo, introdotte con US-005, che non sono codice di prodotto:
 
@@ -146,8 +150,8 @@ Il resto del repository è documentazione di prodotto e configurazione di proces
 
 `archetipo wiki inspect` restituisce quattro confini, tutti di tipo `source`, e **nessun candidato di capacità**. Ciascuno è rappresentato nella voce `coverage` del frontmatter:
 
-- `App` — **`mapped`** su questa pagina: il target applicativo sottile, con il solo ciclo di vita e la finestra;
-- `Packages` — **`partial`**: i sette pacchetti scheletro sono mappati fisicamente nella tabella qui sopra, ma non hanno comportamento né pagina di dominio, che nascerà con la prima spec che vi aggiunge logica;
+- `App` — **`mapped`** su questa pagina: il target applicativo sottile, con ciclo di vita, finestra unica, comandi della cartella e apertura dal Dock;
+- `Packages` — **`partial`**: `Catalog` e `Access` hanno comportamento e la pagina [Catalogo della cartella](/domains/folder-catalog.md); gli altri cinque pacchetti sono mappati solo fisicamente, perché non hanno logica di dominio (`Metadata`, `Thumbnails`, `Work` e `DerivedCache` con il solo marcatore, `DesignSystem` con soli componenti);
 - `Scripts` — **`mapped`** su questa pagina e su [Sviluppo e operatività](/operations/development.md): automazione di sviluppo, non codice di prodotto;
 - `Spikes` — **`excluded`**: i banchi di verifica usa-e-getta dei cancelli tecnici, `Spikes/01-scale-memory/` (cancello n°1), `Spikes/02-fsevents-identity/` (cancello n°2), `Spikes/03-xmp-roundtrip/` (cancello n°3) e `Spikes/04-crash-recovery/` (cancello n°4), deliberatamente fuori dalla mappa dei domini. La conoscenza durevole che ne deriva è in cinque pagine di decisione: [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md), [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md), [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md), [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md) e [Lotti di operazioni su file recuperabili con esiti dichiarati](/decisions/recoverable-file-batches.md).
 
@@ -158,6 +162,7 @@ La pagina era ancorata alla radice del progetto perché la sua affermazione cent
 ## Concetti collegati
 
 - [Panoramica](/overview.md)
+- [Catalogo della cartella](/domains/folder-catalog.md)
 - [Mappa dei contesti](/architecture/context-map.md)
 - [Sviluppo e operatività](/operations/development.md)
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — la decisione derivata dal banco del cancello n°1

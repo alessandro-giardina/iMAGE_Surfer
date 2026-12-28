@@ -6,7 +6,7 @@ epic:
   title: Tappa 1 - Il triage a tastiera in piedi da solo
 priority: HIGH
 points: 3
-status: PLANNED
+status: IN PROGRESS
 blocked_by:
   - US-005
 scope: MVP
@@ -43,3 +43,5 @@ history:
     at: "2026-12-03T08:30:15Z"
   - status: PLANNED
     at: "2026-12-28T17:36:19Z"
+  - status: IN PROGRESS
+    at: "2026-12-28T19:57:43Z"

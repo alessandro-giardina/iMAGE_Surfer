@@ -72,6 +72,9 @@ Icon?
 .Spotlight-V100
 .Trashes
 
+# La fixture di US-006 contiene di proposito un .DS_Store
+!Tests/Fixtures/mixed-folder/.DS_Store
+
 # Xcode build output
 build/
 DerivedData/

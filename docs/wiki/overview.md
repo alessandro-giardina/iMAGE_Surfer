@@ -1,8 +1,8 @@
 ---
 type: overview
 title: iMAGE Surfer
-description: Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository, con lo scheletro di prodotto senza funzioni accanto ai banchi dei cancelli, e ambito della mappa
-status: reviewed
+description: Applicazione macOS nativa per browsing, triage e riorganizzazione di immagini in cartelle; stato attuale del repository, con la prima funzione di prodotto - aprire una cartella ed elencarne le immagini - accanto ai banchi dei cancelli, e ambito della mappa
+status: generated
 sources:
     - path: App
       role: implementation
@@ -18,11 +18,6 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:849b0888bb9629b8bce3dc4b06b6ea58605a380f3db2360c15eda79f68ad35ce
-    evidence_revision: 9a04549d2e867d6c013dbad441241be13c1e2237
-    evidence_hash: sha256:839b089b6b74876a011e29b96a45f13ed7a9660d8ba7b24d5e3b11a370824047
-    reviewed_at: "2026-12-20T11:17:40Z"
 ---
 # iMAGE Surfer
 
@@ -38,7 +33,7 @@ Il PRD distingue **tre nature di dato** e le tiene in sedi diverse — dato deri
 
 Il documento dichiara un vocabolario di contratti che la Wiki deve rispettare quando descriverà il codice: **ricostruibile** per la cache, **recuperabile** — non atomico e non sempre concludibile — per un lotto di operazioni su file, **best-effort** per il recupero dell'associazione tra giudizio e immagine e per la protezione verso applicazioni che non si coordinano. Nessuno è *garantito*, ed è una regola esplicita del PRD che un meccanismo cooperativo non venga mai descritto come impositivo.
 
-Questo scopo è **intento di prodotto documentato**, non comportamento osservato: al momento della compilazione di questa mappa il repository non contiene codice applicativo. La fonte dell'intento è il PRD, rappresentato come concetto di riferimento: [PRD di iMAGE Surfer](/references/prd.md).
+Questo scopo è in gran parte **intento di prodotto documentato**, non comportamento osservato. Di esso il codice realizza oggi il primo passo: aprire una cartella, elencarne le immagini in una griglia e contare ciò che resta fuori, descritto in [Catalogo della cartella](/domains/folder-catalog.md). La fonte dell'intento è il PRD, rappresentato come concetto di riferimento: [PRD di iMAGE Surfer](/references/prd.md).
 
 <!-- archetipo:wiki section=actors -->
 
@@ -56,10 +51,10 @@ Dichiarati nel PRD, non verificabili su codice:
 
 ## Stack
 
-Lo stack è **prescritto dal PRD**. Dalla spec US-005 esiste lo **scheletro del prodotto**, senza alcuna funzione di prodotto oltre a una finestra vuota con lo stato «Nessuna cartella aperta»:
+Lo stack è **prescritto dal PRD**. Con US-006 esiste la **prima funzione di prodotto**: una cartella si apre con ⌘O, trascinandola sulla finestra o sull'icona nel Dock, e la griglia ne mostra le sole immagini, con segnaposto e nome. Poggia sullo scheletro di US-005:
 
 - `iMAGESurfer.xcodeproj`, con il target applicativo SwiftUI sotto `App/`;
-- sette pacchetti SPM locali sotto `Packages/` — `Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache` e `DesignSystem` — con il solo marcatore del modulo, salvo il componente `EmptyStateView` di `DesignSystem`, e una suite Swift Testing ciascuno;
+- sette pacchetti SPM locali sotto `Packages/` — `Catalog`, `Metadata`, `Thumbnails`, `Work`, `Access`, `DerivedCache` e `DesignSystem` — con una suite Swift Testing ciascuno. `Access` legge la cartella, `Catalog` la classifica, `DesignSystem` contiene griglia e stato vuoto; gli altri quattro hanno ancora il solo marcatore del modulo;
 - il comando unico di build e test, il lint e una pipeline di integrazione continua su GitHub Actions (vedi [Sviluppo e operatività](/operations/development.md)).
 
 Nel repository esistono inoltre **quattro pacchetti Swift di verifica**, tutti pacchetti SwiftPM sotto `Spikes/`:
@@ -77,21 +72,21 @@ La colonna «Stato nel repository» distingue il **materiale di misura sotto `Sp
 |---|---|---|
 | Linguaggio | Swift 6.x | prodotto in Swift 6 a concorrenza completa (`SWIFT_VERSION = 6.0`, `SWIFT_STRICT_CONCURRENCY = complete`, `swiftLanguageMode(.v6)` in ogni pacchetto), compilato con le diagnostiche promosse a errori. Il materiale di misura usa Swift 6.4.2 dei Command Line Tools, nella stessa modalità |
 | Piattaforma | macOS 15+, binario universale (Apple Silicon e Intel) | target con `MACOSX_DEPLOYMENT_TARGET = 15.0` e `ARCHS = $(ARCHS_STANDARD)`; build Release universale verificata con `lipo`; test in `x86_64` nativo nel job `intel` della CI. Le prestazioni su Intel **non sono misurate** (NFR-P13): i banchi hanno misurato solo su Apple M1 Pro. Decisione: [Binario universale, Apple Silicon come piattaforma di riferimento](/decisions/universal-binary-platform.md) |
-| Interfaccia | SwiftUI con ponte AppKit (`NSCollectionView`) per la griglia | `NSCollectionView` in una finestra AppKit usata come **strumentazione di misura** del banco, non come interfaccia. SwiftUI presente nella finestra dell'app (`WindowGroup` in `App/iMAGESurferApp.swift`, `EmptyStateView` di `DesignSystem`); `NSCollectionView` ancora assente nel prodotto |
+| Interfaccia | SwiftUI con ponte AppKit (`NSCollectionView`) per la griglia | `NSCollectionView` in una finestra AppKit usata come **strumentazione di misura** del banco, non come interfaccia. Nel prodotto, SwiftUI nella finestra unica dell'app (`Window` in `App/iMAGESurferApp.swift`) e `NSCollectionView` nella griglia, dentro il ponte `ImageGridView` di `DesignSystem` |
 | Anteprime e immagini | QuickLook Thumbnailing, ImageIO, Core Image | QuickLook Thumbnailing e ImageIO usati dal banco come carichi di misura. Prima schermata su 3.000 immagini: p95 441,8 ms con la decodifica ridimensionata ImageIO e 1771,9 ms con Quick Look (`Spikes/01-scale-memory/RESULT.md`). Core Image assente |
 | Visione artificiale | Vision (feature print, volti, **landmark**; lo stato aperto/chiuso degli occhi è euristica dell'app, non API), Core ML | Vision usata dal banco come carico di misura (feature print più landmark dei volti), con un costo mediano da 1,74 a 4,33 MB per elemento. Core ML assente |
 | Osservazione filesystem | File System Events, eventi a granularità di file, identificatore d'evento persistito e legato al volume | File System Events usato dal banco del cancello n°2 come **strumento di misura**, su cinque classi di volume; l'esito per classe è in [Osservazione della cartella per classe di volume](/decisions/volume-class-observation.md). Nessun osservatore di prodotto |
-| Identità dei file | Chiavi di risorsa di Foundation + bookmark persistenti; combinazione da stabilire in Tappa 0 | chiavi di risorsa (identificatore di risorsa, di file, di documento e di volume) e bookmark persistenti provati dal banco del cancello n°2 come **strumento di misura**. La combinazione adottata in `Spikes/02-fsevents-identity/RESULT.md` è `documentId` + `fileId`, qualificata dall'identificatore di volume: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md). Nessun catalogo di prodotto |
+| Identità dei file | Chiavi di risorsa di Foundation + bookmark persistenti; combinazione da stabilire in Tappa 0 | chiavi di risorsa (identificatore di risorsa, di file, di documento e di volume) e bookmark persistenti provati dal banco del cancello n°2 come **strumento di misura**. La combinazione adottata in `Spikes/02-fsevents-identity/RESULT.md` è `documentId` + `fileId`, qualificata dall'identificatore di volume: [Identità dei file dalle primitive di sistema, misurata per classe di volume](/decisions/file-identity-primitives.md). Il catalogo di prodotto esiste, ma senza identità: riconosce un file dal suo URL |
 | Coordinamento tra processi | `NSFileCoordinator` per gli accessi concorrenti al sidecar — **cooperativo**, non impositivo | `NSFileCoordinator` usato dal banco del cancello n°3 come **strumento di misura**, fra due processi (il banco e lo scrittore simulato `xmpwriter`), senza `NSFilePresenter`; l'esito è in [Protocollo di scrittura del sidecar XMP, misurato con uno scrittore simulato](/decisions/xmp-sidecar-write-protocol.md). Nessun sidecar di prodotto |
 | Isolamento di processo | XPC — **non usato nell'MVP**, registrato come innesto previsto per isolare la decodifica di dati non fidati (ADR-016) | assente |
 | Persistenza | SQLite tramite GRDB.swift 7.x, in **due file distinti** con impostazioni di durabilità diverse (cache derivata, stato durevole); sidecar XMP (schema Basic) per i giudizi | il sidecar XMP esiste solo come fixture e materiale di misura del banco del cancello n°3 (`Spikes/03-xmp-roundtrip/fixtures/` e le copie di lavoro non versionate). SQLite e GRDB restano assenti |
-| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sette suite dei pacchetti di prodotto, eseguite in CI (`.github/workflows/ci.yml`), e nelle suite dei quattro banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`, `XMPKitTests`), eseguite a mano. La matrice delle intrusioni sul sidecar esiste come sottocomando del banco del cancello n°3 (`xmpbench run-all`), eseguito a mano. La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest e corpus di file malformati assenti; la CI esiste ma non comprende lunga durata, iniezione di arresti né corpus malformato |
+| Test | Swift Testing, XCUITest, lunga durata su memoria ed eventi, iniezione di arresti sui lotti, corpus di file malformati | Swift Testing presente nelle sette suite dei pacchetti di prodotto, eseguite in CI (`.github/workflows/ci.yml`): quelle di `Access`, `Catalog` e `DesignSystem` provano comportamento, le altre il solo collegamento del modulo; presente anche nelle suite dei quattro banchi (`BenchKitTests`, `ProbeKitTests`, `CrashKitTests`, `XMPKitTests`), eseguite a mano. La matrice delle intrusioni sul sidecar esiste come sottocomando del banco del cancello n°3 (`xmpbench run-all`), eseguito a mano. La sessione di memoria di lunga durata esiste come sottocomando del banco del cancello n°1, eseguito a mano. L'iniezione di arresti su un lotto esiste come banco del cancello n°4 (`crashbench`, suite `CrashKitTests`), eseguito a mano e **non** in una pipeline di integrazione continua. La lunga durata sugli eventi resta **assente**: il banco del cancello n°2 misura la consegna degli eventi ma non prova raffiche né perdite sotto carico. XCUITest e corpus di file malformati assenti; la CI esiste ma non comprende lunga durata, iniezione di arresti né corpus malformato |
 
 <!-- archetipo:wiki section=scope -->
 
 ## Ambito della mappa ed esclusioni
 
-**Ambito.** Questa mappa copre lo stato corrente del repository e l'intento di prodotto. L'ispezione rileva quattro confini fisici, `App`, `Packages`, `Scripts` e `Spikes`, e nessun candidato di capacità. I pacchetti sotto `Packages/` portano il nome dei contesti del PRD ma non hanno comportamento, quindi non esistono pagine di dominio: nessun dominio è stato creato per non trasformare affermazioni del PRD in osservazioni di codice. La mappatura fisica è in [Mappa del codice](/engineering/code-map.md).
+**Ambito.** Questa mappa copre lo stato corrente del repository e l'intento di prodotto. L'ispezione rileva quattro confini fisici, `App`, `Packages`, `Scripts` e `Spikes`, e nessun candidato di capacità. Esiste una sola pagina di dominio, [Catalogo della cartella](/domains/folder-catalog.md), perché solo lì il codice ha comportamento. Gli altri pacchetti sotto `Packages/` portano il nome di contesti del PRD senza averne la logica: non hanno una pagina, per non trasformare affermazioni del PRD in osservazioni di codice. La mappatura fisica è in [Mappa del codice](/engineering/code-map.md).
 
 **Stato dell'intento.** Il PRD 1.2 subordina la costruzione completa a quattro **cancelli tecnici**:
 
@@ -135,8 +130,9 @@ Con il cancello n°3 tutti e quattro i cancelli di Tappa 0 hanno un esito scritt
 
 ## Concetti collegati
 
+- [Catalogo della cartella](/domains/folder-catalog.md) — il primo dominio con comportamento
 - [Mappa dei contesti](/architecture/context-map.md) — confini logici, oggi tutti non risolti
-- [Mappa del codice](/engineering/code-map.md) — crosswalk fisico, oggi vuoto
+- [Mappa del codice](/engineering/code-map.md) — crosswalk fisico fra domini e codice
 - [Sviluppo e operatività](/operations/development.md) — build, test, distribuzione previsti
 - [PRD di iMAGE Surfer](/references/prd.md) — la fonte dell'intento
 - [Ammissione del lavoro con stime calibrate e banda di ritenzione](/decisions/work-admission-budget.md) — la decisione chiusa dal cancello n°1

@@ -5,7 +5,7 @@ tasks:
   - id: TASK-01
     title: Fixture versionata Tests/Fixtures/mixed-folder con 20 elementi e la sua descrizione
     type: Impl
-    status: TODO
+    status: DONE
     body: |-
       ## Objective
       Esiste nel repository `Tests/Fixtures/mixed-folder/`, con i 20 file della dimostrazione, e un clone li contiene tutti, compreso `.DS_Store`.
@@ -74,10 +74,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-01
   - id: TASK-02
     title: Access - FolderReader come unico lettore di cartelle, con la regola SwiftLint che ne impone il confine
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-01
     body: |-
@@ -254,10 +255,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-02
   - id: TASK-03
     title: Catalog - FolderContents classifica immagini, file collegati e altri elementi e compone l'indicazione
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-02
     body: |-
@@ -428,10 +430,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-03
   - id: TASK-04
     title: Catalog - FolderSession custodisce la cartella aperta e l'avviso, con la fixture provata sul lettore reale
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-03
     body: |-
@@ -629,10 +632,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-04
   - id: TASK-05
     title: DesignSystem - ImageGridView su NSCollectionView con segnaposto e nome del file
     type: Impl
-    status: TODO
+    status: DONE
     body: |-
       ## Objective
       Un componente SwiftUI mostra una cella per elemento, con segnaposto e nome, riusando le celle di `NSCollectionView`.
@@ -807,10 +811,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-05
   - id: TASK-06
     title: App - finestra unica con griglia e indicazione, comandi ⌘O e Chiudi cartella, trascinamento e apertura dal Dock
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-04
       - TASK-05
@@ -997,10 +1002,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-06
   - id: TASK-07
     title: Prove dell'app reale - apertura con app chiusa e aperta, tipi accettati dal Dock e sequenza per la revisione
     type: Test
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-06
     body: |-
@@ -1052,10 +1058,11 @@ tasks:
 
       ## Blockers
       None. Non eseguire test XCUITest: su questo Mac aprirebbero una richiesta di password.
+    ref: TASK-07
   - id: TASK-08
     title: Wiki domains/folder-catalog - pagina di dominio del catalogo della cartella
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-06
     body: |-
@@ -1091,10 +1098,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-08
   - id: TASK-09
     title: Wiki engineering/code-map - comportamento di Access e Catalog, griglia condivisa e fixture
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-08
     body: |-
@@ -1130,10 +1138,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-09
   - id: TASK-10
     title: Wiki architecture/context-map - primo candidato con evidenza di comportamento e prima dipendenza fra pacchetti
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-08
     body: |-
@@ -1168,10 +1177,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-10
   - id: TASK-11
     title: Wiki overview - prima funzione di prodotto e NSCollectionView nel prodotto
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-08
     body: |-
@@ -1206,10 +1216,11 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-11
   - id: TASK-12
     title: Wiki operations/development - fixture versionata, regola di lint sul filesystem e suite con comportamento
     type: Impl
-    status: TODO
+    status: DONE
     dependencies:
       - TASK-08
     body: |-
@@ -1244,6 +1255,7 @@ tasks:
 
       ## Blockers
       None.
+    ref: TASK-12
   - id: TASK-13
     title: Gate finale - lint, test, build universale, controllo negativo del confine, Wiki, clone pulito e tutti i task DONE
     type: Test
@@ -1309,3 +1321,4 @@ tasks:
 
       ## Blockers
       Il push su `origin/main` richiede la conferma esplicita dell'utente.
+    ref: TASK-13

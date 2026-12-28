@@ -8,3 +8,11 @@ disabled_rules:
 line_length:
   warning: 100
   ignores_comments: true
+custom_rules:
+  filesystem_only_in_access:
+    name: "Filesystem solo in Access"
+    message: "Ogni accesso al filesystem passa da Packages/Access (NFR-S5)."
+    included: "(App|Packages)/.*\\.swift"
+    excluded: "Packages/(Access/|[A-Za-z]+/Tests/)"
+    regex: '\b(FileManager|FileHandle|FileWrapper|OutputStream|InputStream|NSFileCoordinator)\b|\b(Data|String)\(contentsOf|\.write\(to|\bresourceValues\(|\bfopen\('
+    severity: error

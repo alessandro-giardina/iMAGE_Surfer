@@ -2,7 +2,7 @@
 type: operations
 title: Sviluppo e operatività
 description: Build, test, esecuzione e distribuzione di iMAGE Surfer; esiste la toolchain di prodotto - progetto Xcode sopra sette pacchetti SPM, comando unico Scripts/build-and-test.sh, Scripts/lint.sh e CI su GitHub Actions con un job Intel a ogni push di codice e i tre job completi su richiesta, ogni settimana e sui tag - accanto alle toolchain SwiftPM dei banchi dei cancelli tecnici sotto Spikes/
-status: reviewed
+status: generated
 sources:
     - path: iMAGESurfer.xcodeproj
       role: implementation
@@ -16,6 +16,8 @@ sources:
       role: implementation
     - path: .swiftlint.yml
       role: implementation
+    - path: Tests/Fixtures
+      role: verification
     - path: .swift-format
       role: implementation
     - path: Spikes/01-scale-memory
@@ -28,11 +30,6 @@ sources:
       role: implementation
     - path: docs/PRD.md
       role: product-intent
-review:
-    content_hash: sha256:8e61b0bfcdba3754a61aca9dba474e7f338e6837e4c3dc4cb7e83429efdb4545
-    evidence_revision: 63a22d9632cd2b2c5940a569cc96561c2df5a5c2
-    evidence_hash: sha256:73301fd64cae00f83e8a7c4c4baa68c476dedb70717088681b6c5033c86336f9
-    reviewed_at: "2026-12-20T11:06:26Z"
 ---
 # Sviluppo e operatività
 
@@ -126,14 +123,14 @@ Spikes/03-xmp-roundtrip/.build/debug/xmpbench run-all --repetitions 20
   - nessuno strumento reale: Bridge, Lightroom, darktable e digiKam non si installano e non si aprono.
 - **Durata della misura completa**, da `RESULT.md` § *Configurazione*: 55,2 s, in un'unica esecuzione di `xmpbench run-all --repetitions 20 --unknown-trials 20 --grace-ms 200`, che esplicita i valori predefiniti del comando sopra. `PROCEDURE.md` stima circa un minuto.
 
-**Esiste la toolchain del prodotto, ancora senza funzioni di prodotto.** Dalla spec US-005 il repository contiene:
+**Esiste la toolchain del prodotto, con la prima funzione costruita sopra.** Dalla spec US-005 il repository contiene:
 
 - il progetto `iMAGESurfer.xcodeproj`, scritto a mano, con il target applicativo sottile sotto `App/` e lo schema condiviso `iMAGESurfer`;
 - sette pacchetti SPM locali sotto `Packages/`, ciascuno con una suite Swift Testing;
 - il comando unico di build e test `Scripts/build-and-test.sh` e il lint `Scripts/lint.sh`;
 - le pipeline `.github/workflows/ci.yml`, a ogni push di codice, e `.github/workflows/full.yml`, la pipeline completa, che coprono **solo** lint, build dei pacchetti, test, build dell'app e build universale.
 
-L'app apre una finestra vuota, «Nessuna cartella aperta», e nient'altro. Il resto della pipeline del PRD (test di interfaccia, lunga durata, iniezione di arresti, corpus malformato, firma e `.dmg`) e tutto ciò che segue sul prodotto oltre allo scheletro restano **prescritti dal PRD**, da verificare quando esisteranno: [PRD di iMAGE Surfer](/references/prd.md).
+L'app apre una cartella e ne mostra le immagini in una griglia, senza anteprime: [Catalogo della cartella](/domains/folder-catalog.md). Il resto della pipeline del PRD (test di interfaccia, lunga durata, iniezione di arresti, corpus malformato, firma e `.dmg`) e tutto ciò che segue sul prodotto oltre a questa funzione restano **prescritti dal PRD**, da verificare quando esisteranno: [PRD di iMAGE Surfer](/references/prd.md).
 
 **Precedenza dichiarata dal PRD.** La costruzione completa è subordinata a quattro **cancelli tecnici** (Tappa 0), che vivranno sotto `Spikes/` insieme al proprio dataset, alla procedura di generazione e all'esito scritto:
 
@@ -192,6 +189,7 @@ Scripts/lint.sh                           # swift-format in modalità lint e Swi
   Con Xcode 27.3 `swift test --arch x86_64` compila ma non esegue i test, perché l'eseguibile di supporto di Swift Testing è solo `arm64`; `xcodebuild` con la destinazione `x86_64` li esegue sotto Rosetta. È un controllo rapido degli errori di compilazione e di esecuzione in `x86_64`, **non** la prova su hardware Intel, che spetta al job a ogni push della CI, su `macos-15-intel` e alla revisione sul Mac Intel del progetto.
 - **Mac Intel del progetto.** Serve per la revisione su hardware Intel (macOS 15 o successivo): si copia l'app Release universale e la si avvia. L'app è firmata ad hoc (`CODE_SIGN_IDENTITY = "-"`): se arriva con l'attributo di quarantena, per esempio via AirDrop, Gatekeeper la blocca, e lo si toglie con `xattr -dr com.apple.quarantine "iMAGE Surfer.app"`.
 - **Lint.** `Scripts/lint.sh` esegue `swift format lint --strict --configuration .swift-format` su ogni `*.swift` di `App/` e `Packages/` e poi `swiftlint lint --strict --config .swiftlint.yml`; li esegue entrambi anche se il primo fallisce, esce con 1 se almeno uno segnala una violazione (stampando `percorso:riga:colonna`) e con 2 se SwiftLint manca. Configurazione: rientro di 2 spazi e righe entro 100 colonne; la regola `trailing_comma` di SwiftLint è disattivata perché in conflitto con `swift-format`. `Spikes/` resta fuori dal lint.
+- **Confine del filesystem.** La regola SwiftLint `filesystem_only_in_access`, in `.swiftlint.yml`, respinge le API che leggono o scrivono file (`FileManager`, `FileHandle`, `Data(contentsOf:)`, `resourceValues(` e le altre elencate nella regola) in `App/` e `Packages/`. Non si applica a `Packages/Access`, il livello unico di accesso, né alle directory `Tests/` dei pacchetti. Se una spec deve leggere file altrove, la lettura va aggiunta ad `Access`; in alternativa la spec motiva una modifica della regola, senza disattivarla riga per riga.
 - **Progetto scritto a mano.** `iMAGESurfer.xcodeproj` usa il formato di Xcode 16 (`objectVersion = 77`) con `App/` come cartella sincronizzata: un file nuovo sotto `App/` non richiede modifiche al progetto. I pacchetti sono collegati come riferimenti locali.
 - **Firma.** Firma ad hoc, senza team, senza hardened runtime e senza sandbox (`App/iMAGESurfer.entitlements` è vuoto): firma, notarizzazione e `.dmg` sono fuori dalla Tappa 1.
 - **Banchi dei cancelli.** Si costruiscono ancora con i soli Command Line Tools, come descritto nella sezione sullo stato: il loro manifest aggiunge da sé il percorso del plugin delle macro di Swift Testing, e il linker stampa avvisi `search path ... not found` innocui. I pacchetti di prodotto non copiano quel blocco.
@@ -201,7 +199,23 @@ Scripts/lint.sh                           # swift-format in modalità lint e Swi
 
 ## Test previsti
 
-**Stato reale.** Le suite del prodotto sono sette, una per pacchetto: `CatalogTests`, `MetadataTests`, `ThumbnailsTests`, `WorkTests`, `AccessTests`, `DerivedCacheTests` e `DesignSystemTests`. Sono suite Swift Testing che provano il collegamento di ogni modulo e, in `DesignSystem`, le proprietà di `EmptyStateView`; si eseguono con `Scripts/build-and-test.sh packages-test`, in locale e in CI. Il target applicativo non ha test automatici: XCUITest entra con la prima spec di navigazione da tastiera.
+**Stato reale.** Le suite del prodotto sono sette, una per pacchetto: `CatalogTests`, `MetadataTests`, `ThumbnailsTests`, `WorkTests`, `AccessTests`, `DerivedCacheTests` e `DesignSystemTests`. Sono suite Swift Testing e si eseguono con `Scripts/build-and-test.sh packages-test`, in locale e in CI. Tre provano comportamento:
+
+- `AccessTests`: elenco e tipo degli elementi di una cartella, senza aprire né modificare alcun file;
+- `CatalogTests`: classificazione, conteggi, indicazione e cartella aperta;
+- `DesignSystemTests`: le celle della griglia reale, ospitata in una finestra fuori schermo, e le proprietà di `EmptyStateView`.
+
+Le altre quattro provano il solo collegamento del modulo.
+
+**Fixture.** `Tests/Fixtures/mixed-folder/` è una cartella mista versionata, usata da `AccessTests` e `CatalogTests` e dalla dimostrazione di US-006; la composizione è in `Tests/Fixtures/README.md`. Contiene di proposito un `.DS_Store`, ammesso da un'eccezione in `.gitignore`. Il Finder può riscriverlo quando si apre la cartella: `git checkout -- Tests/Fixtures/mixed-folder/.DS_Store` lo ripristina.
+
+**Controllo manuale dell'app.** Il target applicativo non ha test automatici. Dopo `Scripts/build-and-test.sh app-build`, questo comando consegna una cartella all'app come fa il Dock:
+
+```sh
+open -a "$PWD/build/DerivedData/Build/Products/Debug/iMAGE Surfer.app" "$PWD/Tests/Fixtures/mixed-folder"
+```
+
+Con un file al posto della cartella deve comparire «Trascina una cartella, non un file». XCUITest non è ancora introdotto: entra con la prima spec di navigazione da tastiera, e sul Mac di sviluppo chiede l'autenticazione dell'utente per attivare l'automazione.
 
 Le suite dei banchi sono quattro, una per banco, e tutte si eseguono a mano.
 
