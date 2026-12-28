@@ -1,0 +1,1311 @@
+schema: archetipo/plan/v2
+spec_code: US-006
+body: "# US-006: Aprire una cartella e vedere solo le immagini, con il conteggio di ciò che non lo è — Piano di implementazione\n\n**Generato da:** ARchetipo Planning Team\n**Data:** 2026-12-28\n\n---\n\n## Spec\n\n**Epica:** EP-002 — Tappa 1 - Il triage a tastiera in piedi da solo\n**Priorità:** HIGH | **Punti:** 3 | **Bloccata da:** US-005 (`DONE`)\n\n**Storia utente**\nCome Guidalberto, il curatore di cartelle, voglio aprire una cartella dal dialogo di sistema o trascinandola sull'app e vedere elencate soltanto le immagini, con il conteggio di ciò che ho lasciato fuori, così che `.DS_Store`, PDF, ZIP e sidecar smettano di mescolarsi alle foto che devo giudicare.\n\n**Criteri di accettazione** (testo completo nella spec)\n- AC-1 — ⌘O apre il dialogo di sistema; la cartella scelta diventa quella aperta e dà il titolo alla finestra.\n- AC-2 — Trascinare una cartella sulla finestra o sull'icona la apre; un file non cambia nulla e mostra «Trascina una cartella, non un file».\n- AC-3 — Una cella per ogni file con `UTType` conforme a `public.image`, senza leggere il contenuto dei file.\n- AC-4 — Indicazione con immagini, file collegati e altri elementi: «12 immagini · 3 file collegati · 5 altri elementi» sulla fixture.\n- AC-5 — Nessun elemento non-immagine nella griglia; sottocartelle non discese né mostrate.\n- AC-6 — Cartella senza immagini: «Nessuna immagine in questa cartella» con l'indicazione dei conteggi.\n- AC-7 — Ogni lettura della cartella passa dal livello unico di accesso; nessun file aperto in scrittura.\n\n---\n\n## Soluzione tecnica\n\nI pacchetti esistenti prendono il primo comportamento di prodotto; il target applicativo resta cablaggio.\n\n- **`Access` legge.** `FolderReader` (actor) è l'unico codice che tocca il filesystem. Elenca gli elementi diretti con `FileManager.contentsOfDirectory` e ne ricava tipo e natura dalle chiavi di risorsa `contentTypeKey` e `isDirectoryKey`: sono attributi, quindi nessun file viene aperto. `Catalog` lo vede attraverso il protocollo `FolderReading`, che i test sostituiscono.\n- **`Catalog` decide.** `FolderContents` è una funzione pura da elementi a immagini, file collegati e altri elementi, e produce il testo dell'indicazione. `FolderSession` (`@MainActor @Observable`) custodisce la cartella aperta e l'avviso. `Catalog` dipende da `Access` con `.package(path: \"../Access\")`, ammesso dalla guardia delle dipendenze.\n- **`DesignSystem` disegna.** `ImageGridView` è il ponte SwiftUI su `NSCollectionView` prescritto dal PRD. Riceve identificatore e nome, e non conosce `Catalog`.\n- **L'app collega.** Dialogo (⌘O), trascinamento sulla finestra e icona nel Dock chiamano tutti `FolderSession.open(_:)`: lo stesso risultato di AC-1 e AC-2 viene dalla stessa funzione, non da tre percorsi.\n- **AC-7 è imposto dal lint.** Una regola SwiftLint respinge le API del filesystem fuori da `Packages/Access`, in locale e in CI.\n\n### Regole di classificazione\n\n| Elemento | Classe |\n|---|---|\n| File con `UTType` conforme a `public.image` (compresi RAW, PSD, SVG e file nascosti) | immagine |\n| File chiamato `<nome di un'immagine presente>.xmp`, confronto esatto | file collegato |\n| Tutto il resto: `.xmp` orfani, `foto.xmp`, documenti, archivi, `.DS_Store`, sottocartelle, pacchetti, collegamenti simbolici | altro elemento |\n\nI file `._*` dei volumi non Mac non compaiono e non sono contati: `contentsOfDirectory` li filtra (provato).\n\n### Comportamento della cartella aperta\n\n- L'elenco segue l'ordine per nome del Finder (`localizedStandardCompare`).\n- Vale l'ultima cartella richiesta: una lettura lenta che finisce dopo non sostituisce quella nuova.\n- Un file trascinato durante un'apertura mostra l'avviso e non annulla l'apertura.\n- Fra più elementi trascinati si apre la prima cartella. Un pacchetto (`.app`, `.photoslibrary`) vale come file, come nel Finder.\n- Una cartella illeggibile lascia aperta la precedente e mostra «Impossibile leggere la cartella «nome»».\n\n### Apertura dal Dock\n\n`App/Info.plist` dichiara due tipi di documento, che Xcode fonde con l'Info.plist generato:\n\n- `public.folder` con rango `Alternate`: il Dock accetta le cartelle e il Finder resta l'applicazione predefinita;\n- `public.data` con rango `None`: il Dock accetta anche i file, così l'app può mostrare l'avviso di AC-2 invece di rifiutarli in silenzio.\n\nLa scena passa da `WindowGroup` a `Window`: la cartella aperta è una sola, e un `WindowGroup` può aprire una seconda finestra quando il Dock consegna un elemento.\n\n### Decisioni architetturali\n\n**Nessun ADR nuovo.** Il confine unico è già in NFR-S5, la griglia AppKit e i pacchetti sono già nel PRD. Finestra unica, avviso come finestra di dialogo e regola di lint sono scelte locali e reversibili: non toccano dati persistenti, sicurezza, integrazioni o semantica dei guasti.\n\n### Ipotesi registrate\n\n- **«Chiudi cartella» (⇧⌘W, menu File)** è aggiunta perché la dimostrazione chiede di chiudere la cartella, ma nessun criterio la descrive.\n- **Le voci a zero si omettono**, tranne le immagini: US-009 mostra «26 immagini · 6 non leggibili» senza «0 file collegati».\n- **Le sottocartelle contano fra gli altri elementi**: FR-003 parla di ogni elemento non-immagine. La fixture non ne contiene.\n- **L'avviso è una finestra di dialogo** con OK: si chiude da tastiera e VoiceOver la annuncia.\n\n### Rischi e note\n\n- **`.DS_Store` della fixture.** `.gitignore` lo esclude: serve un'eccezione, altrimenti un clone conta 4 altri elementi invece di 5. Il Finder può riscriverlo aprendo la cartella: `git checkout -- Tests/Fixtures/mixed-folder/.DS_Store` lo ripristina.\n- **Xcode 16.** In locale c'è solo Xcode 27.3; la compilazione con Xcode 16 la prova il job `CI` dopo il push.\n- **Regola di lint.** Le spec che leggeranno file altrove (US-007 con ImageIO, i sidecar) passano da `Access` o motivano una modifica della regola.\n- **Fuori ambito:** identità dei file, osservatore, annullamento e scadenza della lettura arrivano con le spec che li chiedono.\n\n---\n\n## Baseline\n\nMisurata il 2026-12-28 in `/Users/gia/iMAGE_Surfer`, commit `66e747d`, macOS 27.3, Apple Silicon.\n\n| Controllo | Esito prima dell'implementazione | Conseguenza per il piano |\n|---|---|---|\n| `Scripts/lint.sh` | uscita 0, «Lint: nessuna violazione» | Deve restare 0 anche con la nuova regola |\n| `Scripts/build-and-test.sh all` | uscita 0; sette pacchetti, 8 test passati; app Debug; binario `x86_64 arm64` | Nessun fallimento preesistente |\n| `xcodebuild -version`, `swiftlint version` | Xcode 27.3 (27C47), SwiftLint 0.65.1 | Prerequisiti presenti |\n| `automationmodetool` | «requires user authentication to enable Automation Mode» | XCUITest aprirebbe una richiesta di password: vedi *Strategia di test* |\n| `archetipo wiki validate --profile bootstrap` | `ok: true`; avvisi `WIKI_EVIDENCE_CHANGED` su `architecture/context-map` e, dal mockup di questa pianificazione, `engineering/code-map` | Dopo l'implementazione: `ok: true`, nessun avviso sulle pagine richieste |\n\n**Prototipo.** Il codice dei task è stato provato il 2026-12-28 in una copia usa-e-getta del repository, su un'altra cartella di prova:\n\n- pacchetti e app compilano senza diagnostiche, e lint e test sono verdi;\n- `open -a` su una cartella dà una sola finestra con il nome della cartella nel titolo, sia con l'app chiusa sia con l'app aperta;\n- `open -a` su un `.jpg` mostra l'avviso e lascia la cartella aperta;\n- LaunchServices dichiara che l'app accetta cartelle e file, e il Finder resta predefinito per le cartelle;\n- un file con permessi `000` conserva il suo tipo immagine: il contenuto non viene letto.\n\n**Non provati:** il gesto di trascinamento sulla finestra e sull'icona, il dialogo ⌘O, Xcode 16.\n\n---\n\n## Mappa delle evidenze di accettazione\n\n| Criterio | Stato iniziale / fixture | Livello di prova | Oracolo osservabile | Task |\n|---|---|---|---|---|\n| AC-1 | fixture; nessuna cartella aperta | integrazione, poi manuale | `session.title == \"mixed-folder\"` con il lettore reale; in revisione ⌘O apre il dialogo e il titolo della finestra diventa `mixed-folder` | TASK-04, TASK-06, TASK-07 |\n| AC-2 | cartella aperta, poi un `.jpg` | unità, sistema, manuale | contenuto invariato e messaggio esatto; LaunchServices accetta cartella e file; in revisione i due trascinamenti | TASK-04, TASK-06, TASK-07 |\n| AC-3 | fixture; cartella temporanea con un'immagine a permessi `000` | integrazione | elenco esatto dei 12 nomi, con `non-immagine.jpg` e senza `camuffata.dat`; il file illeggibile resta un'immagine | TASK-02, TASK-03 |\n| AC-4 | fixture | integrazione | `summary == \"12 immagini · 3 file collegati · 5 altri elementi\"` | TASK-03 |\n| AC-5 | fixture; cartella con una sottocartella che contiene un'immagine | integrazione e componente | nessun nome estraneo fra le immagini; la griglia reale ha tante celle quante immagini, con i loro nomi | TASK-02, TASK-03, TASK-05 |\n| AC-6 | cartella con soli elementi non-immagine | unità, poi manuale | `images` vuoto e `summary == \"0 immagini · 2 altri elementi\"`; in revisione il testo dello stato vuoto con l'indicazione | TASK-03, TASK-06, TASK-07 |\n| AC-7 | copia della fixture | integrazione e analisi statica | SHA-256, data di modifica e permessi identici prima e dopo; la regola SwiftLint fallisce su una sonda fuori da `Access` | TASK-02, TASK-13 |\n\n---\n\n## Strategia di test\n\nLe regole si provano sulla fixture reale con il lettore reale; il lettore finto serve solo dove conta l'ordine degli eventi.\n\n- **`Access`:** cartelle temporanee e una copia della fixture, senza doppi.\n- **`Catalog`:** la fixture versionata per conteggi e nomi; un lettore finto per l'ultima richiesta che vince, il file trascinato durante un'apertura e la cartella illeggibile.\n- **`DesignSystem`:** la vera `NSCollectionView` ospitata in una finestra fuori schermo; si leggono i nomi mostrati dalle celle.\n- **App:** controlli meccanici su Info.plist, LaunchServices e processo; ciò che si vede si osserva in revisione, con la sequenza di TASK-07.\n\n### Rinuncia a XCUITest in questa spec\n\n**Motivo:** su questo Mac XCUITest chiede l'autenticazione dell'utente, e il progetto non ha ancora un target di test d'interfaccia. US-010 lo richiede esplicitamente (AC-7) ed è il posto giusto per introdurlo.\n**Evidenza al suo posto:** test di pacchetto per regole, stato e griglia, più l'osservazione manuale per i tre gesti. Il cablaggio di `RootView` e dei comandi non ha quindi un test automatico: è il limite dichiarato di questa scelta.\n**Video dimostrativo:** la dimostrazione è filmabile; decide `archetipo-review`.\n\n---\n\n## Impatto sulla Wiki\n\n```yaml\nwiki_impact:\n  read: [references/prd, decisions/xmp-sidecar-write-protocol, decisions/volume-class-observation]\n  update: [architecture/context-map, engineering/code-map, overview, operations/development]\n  create: [domains/folder-catalog]\n```\n\nRagionamento per pagina candidata:\n\n- `domains/folder-catalog` — **create**: la mappa del codice dice che la pagina di dominio nasce con la prima spec che aggiunge comportamento a un pacchetto, ed è questa.\n- `architecture/context-map` — **update**: afferma che nessun contesto ha evidenza di comportamento, che `Catalog` e `Access` sono senza logica e che nessun pacchetto dipende da un altro.\n- `engineering/code-map` — **update**: afferma che ogni pacchetto ha il solo marcatore, che `EmptyStateView` è l'unico componente e che la finestra è un `WindowGroup`.\n- `overview` — **update**: afferma che non c'è alcuna funzione di prodotto, che `NSCollectionView` è assente dal prodotto e che non esistono pagine di dominio.\n- `operations/development` — **update**: descrive le suite come prove del solo collegamento e non conosce la fixture né la regola di lint sul filesystem.\n- `decisions/universal-binary-platform` — nessun impatto: cita il progetto Xcode, ma architetture e sistema minimo non cambiano.\n- `decisions/xmp-sidecar-write-protocol` — **read**: dà la convenzione `foto.jpg.xmp`; qui nessun sidecar viene letto o scritto.\n- `decisions/volume-class-observation` — **read**: nessun osservatore in questa spec.\n- `references/prd` — **read**: il PRD non cambia.\n\n`domains/filesystem-access` non nasce ora: `Access` contiene una sola lettura, descritta come contratto in `domains/folder-catalog`. Avrà la sua pagina con segnalibri, permessi o scritture.\n\n---\n\n> \U0001F3A8 Il mockup di questa spec è in `docs/mockups/US-006/`\n\n_Piano generato con ARchetipo Planning — 2026-12-28_"
+tasks:
+  - id: TASK-01
+    title: Fixture versionata Tests/Fixtures/mixed-folder con 20 elementi e la sua descrizione
+    type: Impl
+    status: TODO
+    body: |-
+      ## Objective
+      Esiste nel repository `Tests/Fixtures/mixed-folder/`, con i 20 file della dimostrazione, e un clone li contiene tutti, compreso `.DS_Store`.
+
+      ## Read
+      - `.gitignore`, riga `.DS_Store` nel blocco `# macOS`: oggi esclude anche il file della fixture.
+
+      ## Change
+      - `.gitignore`: aggiungere l'eccezione.
+      - `Tests/Fixtures/mixed-folder/` — nuova, 20 file.
+      - `Tests/Fixtures/README.md` — nuovo. Sta fuori da `mixed-folder/`, per non cambiarne i conteggi.
+      - Non aggiungere lo script di generazione al repository: la fixture si genera una volta e si versiona.
+
+      ## Steps
+      1. In `.gitignore`, subito dopo il blocco `# macOS` (dopo `.Trashes`), aggiungi:
+         ```
+         # La fixture di US-006 contiene di proposito un .DS_Store
+         !Tests/Fixtures/mixed-folder/.DS_Store
+         ```
+      2. Salva questo script in una directory temporanea ed eseguilo con `bash` dalla radice del repository:
+         ```bash
+         set -euo pipefail
+         F=Tests/Fixtures/mixed-folder; W=$(mktemp -d); mkdir -p "$F"
+         cat > "$W/seed.swift" <<'S'
+         import AppKit
+         let rep = NSBitmapImageRep(
+           bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 64, bitsPerSample: 8, samplesPerPixel: 3,
+           hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+         for x in 0..<96 { for y in 0..<64 {
+           rep.setColor(NSColor(deviceRed: Double(x) / 96, green: Double(y) / 64, blue: 0.5, alpha: 1), atX: x, y: y)
+         } }
+         try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+         S
+         swift "$W/seed.swift" "$W/seed.png"
+         for n in DSC_0101.JPG DSC_0102.JPG mercato.jpeg ponte.jpg portico.jpg; do sips -s format jpeg "$W/seed.png" --out "$F/$n" >/dev/null; done
+         sips -s format heic "$W/seed.png" --out "$W/seed.heic" >/dev/null
+         for n in colline.heic tramonto.HEIC lago.heif; do cp "$W/seed.heic" "$F/$n"; done
+         for n in fiume.png schermata.png; do cp "$W/seed.png" "$F/$n"; done
+         sips -s format tiff "$W/seed.png" --out "$F/autunno.tiff" >/dev/null
+         echo 'Questo file ha estensione .jpg e contenuto di testo.' > "$F/non-immagine.jpg"
+         cp "$F/ponte.jpg" "$F/camuffata.dat"
+         X='<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="3"/></rdf:RDF></x:xmpmeta>'
+         for n in DSC_0101.JPG colline.heic ponte.jpg scomparsa.jpg; do echo "$X" > "$F/$n.xmp"; done
+         printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > "$F/listino.pdf"
+         (cd "$F" && zip -qX archivio.zip listino.pdf)
+         printf '\0\0\0\1Bud1' > "$F/.DS_Store"
+         rm -r "$W"; ls -A "$F" | wc -l; du -sk "$F"
+         ```
+      3. Scrivi `Tests/Fixtures/README.md` in italiano, con questa composizione:
+         - 12 immagini: `autunno.tiff`, `colline.heic`, `DSC_0101.JPG`, `DSC_0102.JPG`, `fiume.png`, `lago.heif`, `mercato.jpeg`, `non-immagine.jpg` (contenuto di testo), `ponte.jpg`, `portico.jpg`, `schermata.png`, `tramonto.HEIC`;
+         - 3 file collegati: `DSC_0101.JPG.xmp`, `colline.heic.xmp`, `ponte.jpg.xmp`;
+         - 5 altri elementi: `scomparsa.jpg.xmp` (orfano), `listino.pdf`, `archivio.zip`, `.DS_Store`, `camuffata.dat` (contenuto JPEG).
+
+         Aggiungi l'avvertenza: il Finder può riscrivere `.DS_Store` quando si apre la cartella, e `git checkout -- Tests/Fixtures/mixed-folder/.DS_Store` lo ripristina.
+
+      ## Verify
+      - Run: `git add Tests .gitignore && git ls-files Tests/Fixtures/mixed-folder | wc -l`
+      - Expect: `20`.
+      - Run: `git ls-files Tests/Fixtures/mixed-folder/.DS_Store`
+      - Expect: il percorso stampato.
+      - Run: `cat Tests/Fixtures/mixed-folder/non-immagine.jpg && file Tests/Fixtures/mixed-folder/camuffata.dat`
+      - Expect: la riga di testo, poi `JPEG image data`.
+
+      ## Done
+      - [ ] AC-3, AC-4 — la fixture ha 12 file con tipo di sistema immagine, 3 sidecar collegati e 5 altri elementi, tutti versionati.
+
+      ## Blockers
+      None.
+  - id: TASK-02
+    title: Access - FolderReader come unico lettore di cartelle, con la regola SwiftLint che ne impone il confine
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-01
+    body: |-
+      ## Objective
+      `Access` elenca gli elementi diretti di una cartella con il loro tipo di sistema, senza aprire alcun file, e il lint respinge le API del filesystem usate altrove.
+
+      ## Read
+      - `Packages/Access/Sources/Access/Access.swift` — il marcatore del modulo, da lasciare com'è.
+      - `Packages/Access/Tests/AccessTests/AccessTests.swift` — stile dei test.
+      - `.swiftlint.yml` — configurazione attuale.
+
+      ## Change
+      - `Packages/Access/Sources/Access/FolderReader.swift` — nuovo.
+      - `Packages/Access/Tests/AccessTests/FolderReaderTests.swift` — nuovo.
+      - `.swiftlint.yml` — aggiungere `custom_rules`.
+      - Fuori ambito: segnalibri, permessi, scritture, osservazione, annullamento e scadenza della lettura.
+
+      ## Steps
+      1. Crea `FolderReader.swift`:
+         ```swift
+         import Foundation
+         import UniformTypeIdentifiers
+
+         /// Un elemento diretto di una cartella, descritto dai soli attributi del filesystem.
+         public struct FolderEntry: Sendable, Equatable {
+           public let url: URL
+           public let contentType: UTType?
+           public let isDirectory: Bool
+
+           public var name: String { url.lastPathComponent }
+
+           public init(url: URL, contentType: UTType?, isDirectory: Bool) {
+             self.url = url
+             self.contentType = contentType
+             self.isDirectory = isDirectory
+           }
+         }
+
+         /// Lettura di una cartella: il contratto che `Catalog` usa e che i test sostituiscono.
+         public protocol FolderReading: Sendable {
+           func isFolder(_ url: URL) async -> Bool
+           func entries(of folder: URL) async throws -> [FolderEntry]
+         }
+
+         /// Unico punto del prodotto che legge una cartella. Non apre alcun file.
+         public actor FolderReader: FolderReading {
+           public init() {}
+
+           public func isFolder(_ url: URL) -> Bool {
+             let values = try? url.resolvingSymlinksInPath()
+               .resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+             return values?.isDirectory == true && values?.isPackage != true
+           }
+
+           public func entries(of folder: URL) throws -> [FolderEntry] {
+             let keys: Set<URLResourceKey> = [.contentTypeKey, .isDirectoryKey]
+             let urls = try FileManager.default.contentsOfDirectory(
+               at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: Array(keys))
+             return urls.map { url in
+               let values = try? url.resourceValues(forKeys: keys)
+               return FolderEntry(
+                 url: url, contentType: values?.contentType, isDirectory: values?.isDirectory ?? false)
+             }
+           }
+         }
+         ```
+      2. Crea `FolderReaderTests.swift`:
+         ```swift
+         import CryptoKit
+         import Foundation
+         import Testing
+         import UniformTypeIdentifiers
+
+         @testable import Access
+
+         private let mixedFolder = URL(filePath: #filePath)
+           .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+           .deletingLastPathComponent().deletingLastPathComponent()
+           .appending(path: "Tests/Fixtures/mixed-folder")
+
+         private func withTemporaryFolder(_ body: (URL) async throws -> Void) async throws {
+           let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+           try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+           defer { try? FileManager.default.removeItem(at: folder) }
+           try await body(folder)
+         }
+
+         @Test func listsOnlyDirectChildrenIncludingHiddenFiles() async throws {
+           try await withTemporaryFolder { folder in
+             let nested = folder.appending(path: "sotto")
+             try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+             try Data().write(to: nested.appending(path: "dentro.jpg"))
+             try Data().write(to: folder.appending(path: ".nascosto"))
+             let entries = try await FolderReader().entries(of: folder)
+             #expect(Set(entries.map(\.name)) == ["sotto", ".nascosto"])
+             #expect(entries.first { $0.name == "sotto" }?.isDirectory == true)
+           }
+         }
+
+         @Test func typesAFileItCannotOpen() async throws {
+           try await withTemporaryFolder { folder in
+             let file = folder.appending(path: "chiusa.jpg")
+             try Data("testo".utf8).write(to: file)
+             try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+             let entries = try await FolderReader().entries(of: folder)
+             #expect(entries.first?.contentType == .jpeg)
+           }
+         }
+
+         @Test func tellsFoldersFromFilesPackagesAndMissingItems() async throws {
+           try await withTemporaryFolder { folder in
+             let file = folder.appending(path: "foto.jpg")
+             let package = folder.appending(path: "Prova.app")
+             let link = folder.appending(path: "collegamento")
+             try Data().write(to: file)
+             try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+             try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+             let reader = FolderReader()
+             #expect(await reader.isFolder(folder))
+             #expect(await reader.isFolder(link))
+             #expect(await !reader.isFolder(file))
+             #expect(await !reader.isFolder(package))
+             #expect(await !reader.isFolder(folder.appending(path: "assente")))
+           }
+         }
+
+         @Test func readingLeavesEveryFileUntouched() async throws {
+           try await withTemporaryFolder { folder in
+             let copy = folder.appending(path: "mixed-folder")
+             try FileManager.default.copyItem(at: mixedFolder, to: copy)
+             let before = try fingerprint(of: copy)
+             #expect(before.count == 20)
+             _ = try await FolderReader().entries(of: copy)
+             #expect(try fingerprint(of: copy) == before)
+           }
+         }
+
+         private func fingerprint(of folder: URL) throws -> [String: String] {
+           var result: [String: String] = [:]
+           for name in try FileManager.default.contentsOfDirectory(atPath: folder.path) {
+             let file = folder.appending(path: name)
+             let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+             let digest = SHA256.hash(data: try Data(contentsOf: file))
+             let date = attributes[.modificationDate] as? Date
+             let mode = attributes[.posixPermissions] as? Int
+             result[name] = "\(digest) \(date?.timeIntervalSince1970 ?? 0) \(mode ?? 0)"
+           }
+           return result
+         }
+         ```
+      3. Aggiungi in coda a `.swiftlint.yml`:
+         ```yaml
+         custom_rules:
+           filesystem_only_in_access:
+             name: "Filesystem solo in Access"
+             message: "Ogni accesso al filesystem passa da Packages/Access (NFR-S5)."
+             included: "(App|Packages)/.*\\.swift"
+             excluded: "Packages/(Access/|[A-Za-z]+/Tests/)"
+             regex: '\b(FileManager|FileHandle|FileWrapper|OutputStream|InputStream|NSFileCoordinator)\b|\b(Data|String)\(contentsOf|\.write\(to|\bresourceValues\(|\bfopen\('
+             severity: error
+         ```
+
+      ## Verify
+      - Run: `swift test --package-path Packages/Access -Xswiftc -warnings-as-errors`
+      - Expect: 5 test passati, nessuna diagnostica.
+      - Run: `Scripts/lint.sh`
+      - Expect: uscita 0, `Lint: nessuna violazione`.
+
+      ## Done
+      - [ ] AC-3 — `typesAFileItCannotOpen`: un file a permessi `000` ha tipo `.jpeg`, quindi il contenuto non viene letto.
+      - [ ] AC-5 — `listsOnlyDirectChildrenIncludingHiddenFiles`: il file dentro la sottocartella non compare.
+      - [ ] AC-7 — `readingLeavesEveryFileUntouched`: SHA-256, data di modifica e permessi dei 20 file sono identici prima e dopo.
+      - [ ] AC-7 — la regola `filesystem_only_in_access` è attiva e il codice esistente la rispetta.
+
+      ## Blockers
+      None.
+  - id: TASK-03
+    title: Catalog - FolderContents classifica immagini, file collegati e altri elementi e compone l'indicazione
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-02
+    body: |-
+      ## Objective
+      Da un elenco di elementi si ottengono le immagini in ordine per nome, i due conteggi e il testo dell'indicazione.
+
+      ## Read
+      - `Packages/Access/Sources/Access/FolderReader.swift` — `FolderEntry`.
+      - `Packages/Catalog/Package.swift`.
+      - `docs/wiki/decisions/xmp-sidecar-write-protocol.md`, sezione della decisione: il sidecar è il nome completo dell'immagine più `.xmp`.
+
+      ## Change
+      - `Packages/Catalog/Package.swift` — dipendenza dal pacchetto fratello `Access`.
+      - `Packages/Catalog/Sources/Catalog/FolderContents.swift` — nuovo.
+      - `Packages/Catalog/Tests/CatalogTests/FolderContentsTests.swift` — nuovo, senza il test sulla fixture, che arriva in TASK-04.
+      - Fuori ambito: identità dei file, ordinamenti scelti dall'utente, lettura dei sidecar.
+
+      ## Steps
+      1. Il manifest diventa:
+         ```swift
+         // swift-tools-version: 6.0
+         import PackageDescription
+
+         let package = Package(
+           name: "Catalog",
+           platforms: [.macOS(.v15)],
+           products: [
+             .library(name: "Catalog", targets: ["Catalog"])
+           ],
+           dependencies: [
+             .package(path: "../Access")
+           ],
+           targets: [
+             .target(
+               name: "Catalog",
+               dependencies: ["Access"],
+               swiftSettings: [.swiftLanguageMode(.v6)]
+             ),
+             .testTarget(
+               name: "CatalogTests",
+               dependencies: ["Catalog", "Access"],
+               swiftSettings: [.swiftLanguageMode(.v6)]
+             ),
+           ]
+         )
+         ```
+      2. Crea `FolderContents.swift`:
+         ```swift
+         import Access
+         import Foundation
+         import UniformTypeIdentifiers
+
+         public struct FolderImage: Sendable, Equatable, Identifiable {
+           public let url: URL
+           public var id: URL { url }
+           public var name: String { url.lastPathComponent }
+         }
+
+         public struct FolderContents: Sendable, Equatable {
+           public let folder: URL
+           public let images: [FolderImage]
+           public let linkedCount: Int
+           public let otherCount: Int
+
+           public init(folder: URL, entries: [FolderEntry]) {
+             let images = entries.filter { !$0.isDirectory && $0.contentType?.conforms(to: .image) == true }
+             let sidecarNames = Set(images.map { $0.name + ".xmp" })
+             let linked = entries.filter { !$0.isDirectory && sidecarNames.contains($0.name) }
+             self.folder = folder
+             self.images = images.map { FolderImage(url: $0.url) }
+               .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+             linkedCount = linked.count
+             otherCount = entries.count - images.count - linked.count
+           }
+
+           /// Indicazione sotto la griglia. Le immagini compaiono sempre, le altre voci solo se presenti.
+           public var summary: String {
+             var parts = [images.count == 1 ? "1 immagine" : "\(images.count) immagini"]
+             if linkedCount > 0 {
+               parts.append(linkedCount == 1 ? "1 file collegato" : "\(linkedCount) file collegati")
+             }
+             if otherCount > 0 {
+               parts.append(otherCount == 1 ? "1 altro elemento" : "\(otherCount) altri elementi")
+             }
+             return parts.joined(separator: " · ")
+           }
+         }
+         ```
+      3. Crea `FolderContentsTests.swift` con il codice seguente, omettendo per ora `mixedFolderFixtureShowsTwelveImagesAndTheCounts`, che usa `FolderSession`:
+         ```swift
+         import Access
+         import Foundation
+         import Testing
+         import UniformTypeIdentifiers
+
+         @testable import Catalog
+
+         private let folder = URL(filePath: "/prova")
+
+         private func contents(_ names: [String], folders: [String] = []) -> FolderContents {
+           let files = names.map { name in
+             let type = UTType(filenameExtension: (name as NSString).pathExtension)
+             return FolderEntry(url: folder.appending(path: name), contentType: type, isDirectory: false)
+           }
+           let nested = folders.map {
+             FolderEntry(url: folder.appending(path: $0), contentType: .folder, isDirectory: true)
+           }
+           return FolderContents(folder: folder, entries: files + nested)
+         }
+
+         @MainActor
+         @Test func mixedFolderFixtureShowsTwelveImagesAndTheCounts() async {
+           let fixture = URL(filePath: #filePath)
+             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+             .deletingLastPathComponent().deletingLastPathComponent()
+             .appending(path: "Tests/Fixtures/mixed-folder")
+           let session = FolderSession(reader: FolderReader())
+           await session.open([fixture])
+           #expect(session.title == "mixed-folder")
+           #expect(
+             session.contents?.images.map(\.name) == [
+               "autunno.tiff", "colline.heic", "DSC_0101.JPG", "DSC_0102.JPG", "fiume.png", "lago.heif",
+               "mercato.jpeg", "non-immagine.jpg", "ponte.jpg", "portico.jpg", "schermata.png",
+               "tramonto.HEIC",
+             ])
+           #expect(session.contents?.summary == "12 immagini · 3 file collegati · 5 altri elementi")
+         }
+
+         @Test func onlyASidecarNamedAfterAPresentImageIsLinked() {
+           let result = contents(["foto.jpg", "foto.jpg.xmp", "foto.xmp", "assente.jpg.xmp"])
+           #expect(result.linkedCount == 1)
+           #expect(result.otherCount == 2)
+         }
+
+         @Test func subfoldersAreOtherItemsEvenWithAnImageName() {
+           let result = contents(["foto.jpg"], folders: ["sotto", "album.jpg"])
+           #expect(result.images.map(\.name) == ["foto.jpg"])
+           #expect(result.otherCount == 2)
+         }
+
+         @Test func namesFollowTheFinderOrder() {
+           #expect(
+             contents(["img10.jpg", "img2.jpg", "IMG1.jpg"]).images.map(\.name) == [
+               "IMG1.jpg", "img2.jpg", "img10.jpg",
+             ])
+         }
+
+         @Test(arguments: [
+           ([String](), "0 immagini"),
+           (["a.pdf", "b.zip"], "0 immagini · 2 altri elementi"),
+           (["a.jpg", "a.jpg.xmp", "b.pdf"], "1 immagine · 1 file collegato · 1 altro elemento"),
+         ])
+         func summaryOmitsEmptyPartsAndUsesTheSingular(names: [String], expected: String) {
+           #expect(contents(names).summary == expected)
+         }
+         ```
+
+      ## Verify
+      - Run: `swift test --package-path Packages/Catalog -Xswiftc -warnings-as-errors`
+      - Expect: `moduleIsLinked` e i cinque test di classificazione passano, senza diagnostiche.
+      - Run: `Scripts/build-and-test.sh packages-build`
+      - Expect: uscita 0, con `Dipendenze: nessuna dipendenza esterna non ammessa`.
+
+      ## Done
+      - [ ] AC-4 — solo il sidecar che porta il nome di un'immagine presente è collegato; l'orfano e `foto.xmp` sono altri elementi.
+      - [ ] AC-5 — una sottocartella non diventa mai un'immagine, nemmeno se si chiama `album.jpg`.
+      - [ ] AC-6 — senza immagini `images` è vuoto e l'indicazione è «0 immagini · 2 altri elementi».
+
+      ## Blockers
+      None.
+  - id: TASK-04
+    title: Catalog - FolderSession custodisce la cartella aperta e l'avviso, con la fixture provata sul lettore reale
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-03
+    body: |-
+      ## Objective
+      Un solo oggetto osservabile apre, sostituisce e chiude la cartella, qualunque sia il gesto di partenza, e la fixture dà esattamente 12 immagini e l'indicazione attesa.
+
+      ## Read
+      - `Packages/Access/Sources/Access/FolderReader.swift` — protocollo `FolderReading`.
+      - `Packages/Catalog/Sources/Catalog/FolderContents.swift`.
+      - `Tests/Fixtures/README.md` — composizione della fixture.
+
+      ## Change
+      - `Packages/Catalog/Sources/Catalog/FolderSession.swift` — nuovo.
+      - `Packages/Catalog/Tests/CatalogTests/FolderSessionTests.swift` — nuovo.
+      - `Packages/Catalog/Tests/CatalogTests/FolderContentsTests.swift` — aggiungere il test sulla fixture.
+      - Fuori ambito: persistenza dell'ultima cartella, cartelle recenti, aggiornamento quando la cartella cambia.
+
+      ## Steps
+      1. Crea `FolderSession.swift`. Il numero d'ordine («ticket») fa vincere l'ultima cartella richiesta e impedisce a un file trascinato di annullare un'apertura in corso:
+         ```swift
+         import Access
+         import Foundation
+         import Observation
+
+         /// La cartella aperta: una sola alla volta, vale l'ultima richiesta accettata.
+         @MainActor
+         @Observable
+         public final class FolderSession {
+           public enum Notice: Equatable, Sendable {
+             case notAFolder
+             case unreadable(name: String)
+
+             public var message: String {
+               switch self {
+               case .notAFolder: "Trascina una cartella, non un file"
+               case .unreadable(let name): "Impossibile leggere la cartella «\(name)»"
+               }
+             }
+           }
+
+           public private(set) var contents: FolderContents?
+           public private(set) var notice: Notice?
+           public var title: String { contents?.folder.lastPathComponent ?? "iMAGE Surfer" }
+
+           @ObservationIgnored private let reader: any FolderReading
+           @ObservationIgnored private var lastTicket = 0
+           @ObservationIgnored private var acceptedTicket = 0
+
+           public init(reader: any FolderReading) {
+             self.reader = reader
+           }
+
+           /// Apre la prima cartella fra gli elementi ricevuti; se non ce n'è, lascia tutto com'è e avvisa.
+           public func open(_ urls: [URL]) async {
+             let ticket = takeTicket()
+             guard let folder = await firstFolder(in: urls) else {
+               notice = .notAFolder
+               return
+             }
+             guard ticket > acceptedTicket else { return }
+             acceptedTicket = ticket
+             do {
+               let entries = try await reader.entries(of: folder)
+               guard ticket == acceptedTicket else { return }
+               contents = FolderContents(folder: folder, entries: entries)
+               notice = nil
+             } catch {
+               guard ticket == acceptedTicket else { return }
+               notice = .unreadable(name: folder.lastPathComponent)
+             }
+           }
+
+           public func close() {
+             acceptedTicket = takeTicket()
+             contents = nil
+           }
+
+           public func dismissNotice() {
+             notice = nil
+           }
+
+           private func takeTicket() -> Int {
+             lastTicket += 1
+             return lastTicket
+           }
+
+           private func firstFolder(in urls: [URL]) async -> URL? {
+             for url in urls {
+               guard await reader.isFolder(url) else { continue }
+               return url
+             }
+             return nil
+           }
+         }
+         ```
+      2. Crea `FolderSessionTests.swift`:
+         ```swift
+         import Access
+         import Foundation
+         import Testing
+         import UniformTypeIdentifiers
+
+         @testable import Catalog
+
+         /// Lettore finto: le cartelle in `gated` restano in lettura finché il test non le rilascia.
+         private actor StubReader: FolderReading {
+           private let folders: [URL: [String]]
+           private let gated: Set<URL>
+           private var waiting: [URL: CheckedContinuation<Void, Never>] = [:]
+
+           init(folders: [URL: [String]], gated: Set<URL> = []) {
+             self.folders = folders
+             self.gated = gated
+           }
+
+           func isFolder(_ url: URL) -> Bool { url.pathExtension.isEmpty }
+
+           func entries(of folder: URL) async throws -> [FolderEntry] {
+             if gated.contains(folder) { await withCheckedContinuation { waiting[folder] = $0 } }
+             guard let names = folders[folder] else { throw CocoaError(.fileReadNoPermission) }
+             return names.map {
+               FolderEntry(url: folder.appending(path: $0), contentType: .jpeg, isDirectory: false)
+             }
+           }
+
+           func release(_ folder: URL) async {
+             while waiting[folder] == nil { await Task.yield() }
+             waiting.removeValue(forKey: folder)?.resume()
+           }
+         }
+
+         private let slow = URL(filePath: "/prova/lenta")
+         private let fast = URL(filePath: "/prova/veloce")
+         private let file = URL(filePath: "/prova/foto.jpg")
+
+         @MainActor
+         @Test func aFileLeavesTheOpenFolderAndWarns() async {
+           let session = FolderSession(reader: StubReader(folders: [fast: ["a.jpg"]]))
+           await session.open([fast])
+           let before = session.contents
+           await session.open([file])
+           #expect(session.contents == before)
+           #expect(session.title == "veloce")
+           #expect(session.notice?.message == "Trascina una cartella, non un file")
+         }
+
+         @MainActor
+         @Test func theLastRequestedFolderWins() async {
+           let reader = StubReader(folders: [slow: ["a.jpg"], fast: ["b.jpg"]], gated: [slow])
+           let session = FolderSession(reader: reader)
+           let first = Task { await session.open([slow]) }
+           while await !reader.isWaiting(slow) { await Task.yield() }
+           await session.open([fast])
+           await reader.release(slow)
+           await first.value
+           #expect(session.title == "veloce")
+         }
+
+         @MainActor
+         @Test func aFileDroppedDuringAnOpenDoesNotCancelIt() async {
+           let reader = StubReader(folders: [slow: ["a.jpg"]], gated: [slow])
+           let session = FolderSession(reader: reader)
+           let first = Task { await session.open([slow]) }
+           while await !reader.isWaiting(slow) { await Task.yield() }
+           await session.open([file])
+           await reader.release(slow)
+           await first.value
+           #expect(session.title == "lenta")
+         }
+
+         @MainActor
+         @Test func anUnreadableFolderKeepsThePreviousOne() async {
+           let session = FolderSession(reader: StubReader(folders: [fast: ["a.jpg"]]))
+           await session.open([fast])
+           await session.open([slow])
+           #expect(session.title == "veloce")
+           #expect(session.notice?.message == "Impossibile leggere la cartella «lenta»")
+         }
+
+         extension StubReader {
+           fileprivate func isWaiting(_ folder: URL) -> Bool { waiting[folder] != nil }
+         }
+         ```
+      3. Aggiungi a `FolderContentsTests.swift` il test `mixedFolderFixtureShowsTwelveImagesAndTheCounts`, scritto per intero in TASK-03.
+
+      ## Verify
+      - Run: `swift test --package-path Packages/Catalog -Xswiftc -warnings-as-errors`
+      - Expect: 10 test passati, nessuna diagnostica.
+
+      ## Done
+      - [ ] AC-1 — `session.title` è `mixed-folder` dopo l'apertura con il lettore reale.
+      - [ ] AC-2 — un file lascia `contents` identico e il messaggio è «Trascina una cartella, non un file».
+      - [ ] AC-3 — le immagini sono i 12 nomi attesi, nell'ordine atteso, con `non-immagine.jpg` e senza `camuffata.dat`.
+      - [ ] AC-4 — l'indicazione è «12 immagini · 3 file collegati · 5 altri elementi».
+
+      ## Blockers
+      None.
+  - id: TASK-05
+    title: DesignSystem - ImageGridView su NSCollectionView con segnaposto e nome del file
+    type: Impl
+    status: TODO
+    body: |-
+      ## Objective
+      Un componente SwiftUI mostra una cella per elemento, con segnaposto e nome, riusando le celle di `NSCollectionView`.
+
+      ## Read
+      - `docs/mockups/US-006/index.html` — riferimento visivo: cella di 160 punti, riquadro con simbolo, nome sotto. Il mockup guida l'aspetto, non il codice.
+      - `Packages/DesignSystem/Sources/DesignSystem/EmptyStateView.swift` — stile dei componenti condivisi.
+
+      ## Change
+      - `Packages/DesignSystem/Sources/DesignSystem/ImageGridView.swift` — nuovo.
+      - `Packages/DesignSystem/Tests/DesignSystemTests/ImageGridViewTests.swift` — nuovo.
+      - Fuori ambito: anteprime e dimensione regolabile (US-007), selezione e tastiera (US-010). Nessuna dipendenza da `Catalog`.
+
+      ## Steps
+      1. Crea `ImageGridView.swift`:
+         ```swift
+         import AppKit
+         import SwiftUI
+
+         /// Una cella della griglia: identificatore stabile e nome mostrato.
+         public struct ImageGridItem: Sendable, Equatable, Identifiable {
+           public let id: URL
+           public let name: String
+
+           public init(id: URL, name: String) {
+             self.id = id
+             self.name = name
+           }
+         }
+
+         /// Griglia di immagini: ponte SwiftUI su `NSCollectionView`, che riusa le celle.
+         public struct ImageGridView: NSViewRepresentable {
+           public let items: [ImageGridItem]
+
+           public init(items: [ImageGridItem]) { self.items = items }
+
+           public func makeCoordinator() -> Coordinator { Coordinator(items: items) }
+
+           public func makeNSView(context: Context) -> NSScrollView {
+             let layout = NSCollectionViewFlowLayout()
+             layout.itemSize = NSSize(width: 160, height: 160)
+             layout.minimumInteritemSpacing = 12
+             layout.minimumLineSpacing = 12
+             layout.sectionInset = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+             let collection = NSCollectionView()
+             collection.collectionViewLayout = layout
+             collection.register(ImageGridCell.self, forItemWithIdentifier: ImageGridCell.identifier)
+             collection.dataSource = context.coordinator
+             collection.setAccessibilityLabel("Immagini")
+             let scroll = NSScrollView()
+             scroll.documentView = collection
+             scroll.hasVerticalScroller = true
+             return scroll
+           }
+
+           public func updateNSView(_ scroll: NSScrollView, context: Context) {
+             guard context.coordinator.items != items else { return }
+             context.coordinator.items = items
+             (scroll.documentView as? NSCollectionView)?.reloadData()
+           }
+
+           @MainActor
+           public final class Coordinator: NSObject, NSCollectionViewDataSource {
+             var items: [ImageGridItem]
+             init(items: [ImageGridItem]) { self.items = items }
+
+             public func collectionView(
+               _ collectionView: NSCollectionView, numberOfItemsInSection section: Int
+             ) -> Int { items.count }
+
+             public func collectionView(
+               _ collectionView: NSCollectionView, itemForRepresentedObjectAt indexPath: IndexPath
+             ) -> NSCollectionViewItem {
+               let item = collectionView.makeItem(
+                 withIdentifier: ImageGridCell.identifier, for: indexPath)
+               (item as? ImageGridCell)?.show(items[indexPath.item])
+               return item
+             }
+           }
+         }
+
+         final class ImageGridCell: NSCollectionViewItem {
+           static let identifier = NSUserInterfaceItemIdentifier("ImageGridCell")
+           private let nameField = NSTextField(labelWithString: "")
+
+           override func loadView() {
+             let symbol = NSImageView(
+               image: NSImage(systemSymbolName: "photo", accessibilityDescription: nil) ?? NSImage())
+             symbol.symbolConfiguration = .init(pointSize: 32, weight: .light)
+             symbol.contentTintColor = .secondaryLabelColor
+             symbol.translatesAutoresizingMaskIntoConstraints = false
+
+             let frame = NSBox()
+             frame.boxType = .custom
+             frame.cornerRadius = 6
+             frame.borderColor = .separatorColor
+             frame.fillColor = .quaternarySystemFill
+             frame.addSubview(symbol)
+
+             nameField.alignment = .center
+             nameField.lineBreakMode = .byTruncatingMiddle
+             nameField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+             let stack = NSStackView(views: [frame, nameField])
+             stack.orientation = .vertical
+             stack.spacing = 6
+             NSLayoutConstraint.activate([
+               symbol.centerXAnchor.constraint(equalTo: frame.centerXAnchor),
+               symbol.centerYAnchor.constraint(equalTo: frame.centerYAnchor),
+               frame.widthAnchor.constraint(equalTo: stack.widthAnchor),
+               nameField.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+             ])
+             view = stack
+             textField = nameField
+           }
+
+           func show(_ item: ImageGridItem) {
+             nameField.stringValue = item.name
+             nameField.toolTip = item.name
+           }
+         }
+         ```
+      2. Crea `ImageGridViewTests.swift`. Il test ospita la griglia vera in una finestra fuori schermo e legge i nomi dalle celle:
+         ```swift
+         import AppKit
+         import SwiftUI
+         import Testing
+
+         @testable import DesignSystem
+
+         private func items(_ names: [String]) -> [ImageGridItem] {
+           names.map { ImageGridItem(id: URL(filePath: "/prova/\($0)"), name: $0) }
+         }
+
+         @MainActor
+         @Test func showsOneCellPerItemWithItsNameAndFollowsUpdates() throws {
+           let names = (1...12).map { "foto-\($0).jpg" }
+           let host = NSHostingView(rootView: ImageGridView(items: items(names)))
+           host.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+           let window = NSWindow(
+             contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+           window.contentView = host
+           #expect(try shownNames(in: host) == Set(names))
+
+           host.rootView = ImageGridView(items: items(["altra.png"]))
+           #expect(try shownNames(in: host) == ["altra.png"])
+         }
+
+         @MainActor
+         private func shownNames(in host: NSView) throws -> Set<String> {
+           host.layoutSubtreeIfNeeded()
+           let collection = try #require(collectionView(in: host))
+           collection.layoutSubtreeIfNeeded()
+           let names = collection.visibleItems().compactMap { $0.textField?.stringValue }
+           #expect(names.count == collection.numberOfItems(inSection: 0))
+           return Set(names)
+         }
+
+         @MainActor
+         private func collectionView(in view: NSView) -> NSCollectionView? {
+           if let match = view as? NSCollectionView { return match }
+           return view.subviews.lazy.compactMap { collectionView(in: $0) }.first
+         }
+         ```
+
+      ## Verify
+      - Run: `swift test --package-path Packages/DesignSystem -Xswiftc -warnings-as-errors`
+      - Expect: 3 test passati, nessuna diagnostica.
+
+      ## Done
+      - [ ] AC-5 — la griglia reale mostra tante celle quanti elementi riceve, con i loro nomi, e segue gli aggiornamenti.
+
+      ## Blockers
+      None.
+  - id: TASK-06
+    title: App - finestra unica con griglia e indicazione, comandi ⌘O e Chiudi cartella, trascinamento e apertura dal Dock
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-04
+      - TASK-05
+    body: |-
+      ## Objective
+      I tre gesti (⌘O, trascinamento sulla finestra, trascinamento sull'icona) aprono la stessa cartella nella stessa finestra, che mostra griglia, indicazione, stati vuoti e avviso.
+
+      ## Read
+      - `App/iMAGESurferApp.swift`, `App/RootView.swift` — da sostituire.
+      - `iMAGESurfer.xcodeproj/project.pbxproj` — `membershipExceptions` e le due occorrenze di `GENERATE_INFOPLIST_FILE = YES;` (Debug e Release del target).
+      - `docs/mockups/US-006/index.html` — i quattro stati della finestra.
+
+      ## Change
+      - `App/iMAGESurferApp.swift`, `App/RootView.swift` — riscritti.
+      - `App/Commands/FolderCommands.swift`, `App/Info.plist` — nuovi.
+      - `iMAGESurfer.xcodeproj/project.pbxproj` — solo le tre righe del passo 5.
+      - Non aggiungere chiavi `NS*UsageDescription` né entitlement: le richieste di permesso sono fuori ambito. Nessuna logica di classificazione in `App/`.
+
+      ## Steps
+      1. `App/iMAGESurferApp.swift`:
+         ```swift
+         import Access
+         import AppKit
+         import Catalog
+         import SwiftUI
+
+         @MainActor
+         final class AppDelegate: NSObject, NSApplicationDelegate {
+           let session = FolderSession(reader: FolderReader())
+
+           func application(_ application: NSApplication, open urls: [URL]) {
+             Task {
+               await session.open(urls)
+             }
+           }
+         }
+
+         // swift-format-ignore: TypeNamesShouldBeCapitalized
+         @main
+         // swiftlint:disable:next type_name
+         struct iMAGESurferApp: App {
+           @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
+           var body: some Scene {
+             Window("iMAGE Surfer", id: "main") {
+               RootView(session: delegate.session)
+             }
+             .commands {
+               FolderCommands(session: delegate.session)
+             }
+           }
+         }
+         ```
+      2. `App/RootView.swift`:
+         ```swift
+         import Catalog
+         import DesignSystem
+         import SwiftUI
+
+         struct RootView: View {
+           let session: FolderSession
+
+           var body: some View {
+             Group {
+               if let contents = session.contents {
+                 VStack(spacing: 0) {
+                   if contents.images.isEmpty {
+                     EmptyStateView(title: "Nessuna immagine in questa cartella", systemImage: "photo")
+                   } else {
+                     ImageGridView(items: contents.images.map { ImageGridItem(id: $0.url, name: $0.name) })
+                   }
+                   Divider()
+                   Text(contents.summary)
+                     .foregroundStyle(.secondary)
+                     .monospacedDigit()
+                     .padding(.vertical, 6)
+                 }
+               } else {
+                 EmptyStateView(title: "Nessuna cartella aperta", systemImage: "folder")
+               }
+             }
+             .frame(minWidth: 640, minHeight: 400)
+             .navigationTitle(session.title)
+             .dropDestination(for: URL.self) { urls, _ in
+               Task { await session.open(urls) }
+               return true
+             }
+             .alert(
+               session.notice?.message ?? "",
+               isPresented: Binding(
+                 get: { session.notice != nil }, set: { if !$0 { session.dismissNotice() } })
+             ) {
+               Button("OK") {}
+             }
+           }
+         }
+         ```
+      3. `App/Commands/FolderCommands.swift`. La cartella `App/` è sincronizzata, quindi il file entra da sé nel target:
+         ```swift
+         import AppKit
+         import Catalog
+         import SwiftUI
+
+         /// Voci del menu File per la cartella aperta.
+         struct FolderCommands: Commands {
+           let session: FolderSession
+
+           var body: some Commands {
+             CommandGroup(replacing: .newItem) {
+               Button("Apri cartella…", action: chooseFolder)
+                 .keyboardShortcut("o")
+               Button("Chiudi cartella", action: session.close)
+                 .keyboardShortcut("w", modifiers: [.command, .shift])
+                 .disabled(session.contents == nil)
+             }
+           }
+
+           private func chooseFolder() {
+             let panel = NSOpenPanel()
+             panel.canChooseDirectories = true
+             panel.canChooseFiles = false
+             panel.allowsMultipleSelection = false
+             panel.prompt = "Apri"
+             guard panel.runModal() == .OK, let url = panel.url else { return }
+             Task { await session.open([url]) }
+           }
+         }
+         ```
+      4. `App/Info.plist`, che Xcode fonde con quello generato:
+         ```xml
+         <?xml version="1.0" encoding="UTF-8"?>
+         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+         <plist version="1.0">
+         <dict>
+         	<key>CFBundleDocumentTypes</key>
+         	<array>
+         		<dict>
+         			<key>CFBundleTypeName</key>
+         			<string>Cartella</string>
+         			<key>CFBundleTypeRole</key>
+         			<string>Viewer</string>
+         			<key>LSHandlerRank</key>
+         			<string>Alternate</string>
+         			<key>LSItemContentTypes</key>
+         			<array>
+         				<string>public.folder</string>
+         			</array>
+         		</dict>
+         		<dict>
+         			<key>CFBundleTypeName</key>
+         			<string>File</string>
+         			<key>CFBundleTypeRole</key>
+         			<string>Viewer</string>
+         			<key>LSHandlerRank</key>
+         			<string>None</string>
+         			<key>LSItemContentTypes</key>
+         			<array>
+         				<string>public.data</string>
+         			</array>
+         		</dict>
+         	</array>
+         </dict>
+         </plist>
+         ```
+      5. In `project.pbxproj`:
+         - aggiungi `Info.plist,` in `membershipExceptions`, prima di `iMAGESurfer.entitlements,`: senza, il file verrebbe copiato anche come risorsa;
+         - aggiungi `INFOPLIST_FILE = App/Info.plist;` dopo ciascuna delle due righe `GENERATE_INFOPLIST_FILE = YES;`.
+
+      ## Verify
+      - Run: `Scripts/build-and-test.sh app-build`
+      - Expect: uscita 0, `==> app: build riuscita`, nessuna diagnostica.
+      - Run: `plutil -extract CFBundleDocumentTypes json -o - "build/DerivedData/Build/Products/Debug/iMAGE Surfer.app/Contents/Info.plist"`
+      - Expect: `public.folder` con rango `Alternate` e `public.data` con rango `None`.
+      - Run: `git diff --stat iMAGESurfer.xcodeproj/project.pbxproj`
+      - Expect: 3 righe aggiunte, nessuna tolta.
+      - Run: `Scripts/lint.sh`
+      - Expect: uscita 0.
+
+      ## Done
+      - [ ] AC-1 — ⌘O apre un `NSOpenPanel` di sole cartelle e il titolo segue `session.title`.
+      - [ ] AC-2 — finestra, Dock e dialogo chiamano `session.open(_:)`; l'avviso mostra `session.notice`.
+      - [ ] AC-4 — `contents.summary` compare sotto la griglia.
+      - [ ] AC-6 — senza immagini compaiono «Nessuna immagine in questa cartella» e l'indicazione.
+
+      ## Blockers
+      None.
+  - id: TASK-07
+    title: Prove dell'app reale - apertura con app chiusa e aperta, tipi accettati dal Dock e sequenza per la revisione
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      L'app compilata si apre su una cartella e su un file senza chiudersi e senza modificare la fixture, dichiara al sistema i tipi giusti, e la revisione ha una sequenza esatta per ciò che si può solo osservare.
+
+      ## Read
+      - `App/Info.plist`, `App/iMAGESurferApp.swift`.
+      - *Rinuncia a XCUITest* nel corpo del piano.
+
+      ## Change
+      - Nessun file del repository. Lo script Swift del passo 2 sta in una directory temporanea.
+
+      ## Steps
+      1. `Scripts/build-and-test.sh app-build`, poi `APP="$PWD/build/DerivedData/Build/Products/Debug/iMAGE Surfer.app"` e `F="$PWD/Tests/Fixtures/mixed-folder"`.
+      2. Salva in una directory temporanea ed esegui con `swift <script> "$APP" "$F" "$F/ponte.jpg" "$F/listino.pdf"`:
+         ```swift
+         import AppKit
+         let app = URL(fileURLWithPath: CommandLine.arguments[1])
+         for path in CommandLine.arguments.dropFirst(2) {
+           let item = URL(fileURLWithPath: path)
+           var accepted = DarwinBoolean(false)
+           LSCanURLAcceptURL(item as CFURL, app as CFURL, .all, .acceptDefault, &accepted)
+           let standard = NSWorkspace.shared.urlForApplication(toOpen: item)?.lastPathComponent ?? "-"
+           print(item.lastPathComponent, "accettato:", accepted.boolValue, "predefinita:", standard)
+         }
+         ```
+      3. Con l'app chiusa: `open -g -a "$APP" "$F"`; dopo 3 secondi annota il PID con `pgrep -f "$APP"`.
+      4. Con l'app aperta: `open -g -a "$APP" "$F"`, poi `open -g -a "$APP" "$F/ponte.jpg"`. Il PID deve restare uno solo e lo stesso.
+      5. Chiudi con `kill <PID>` solo il processo avviato qui.
+      6. Riporta nel commento di `spec review` questa sequenza da osservare:
+         1. ⌘O, scegli `Tests/Fixtures/mixed-folder`: 12 celle con nome, titolo `mixed-folder`, «12 immagini · 3 file collegati · 5 altri elementi».
+         2. ⇧⌘W, poi trascina la cartella dal Finder sulla finestra: stesso risultato.
+         3. ⇧⌘W, poi trascina la cartella sull'icona nel Dock: stesso risultato, una sola finestra.
+         4. Trascina `ponte.jpg` sulla finestra e poi sull'icona: «Trascina una cartella, non un file», cartella invariata.
+         5. Apri una cartella con un solo PDF: «Nessuna immagine in questa cartella» e «0 immagini · 1 altro elemento».
+
+      ## Verify
+      - Run: i passi 2-4.
+      - Expect: `accettato: true` per tutti e tre; `predefinita: Finder.app` per la cartella; un solo PID, uguale nei passi 3 e 4.
+      - Run: `git status --short Tests/Fixtures/mixed-folder`
+      - Expect: nessuna modifica rispetto a prima del passo 3.
+
+      ## Done
+      - [ ] AC-1 — l'app resta attiva dopo l'apertura della cartella; dialogo e titolo sono nella sequenza di revisione.
+      - [ ] AC-2 — il sistema dichiara accettati cartella e file; i trascinamenti sono nella sequenza di revisione.
+      - [ ] AC-6 — lo stato senza immagini è nella sequenza di revisione.
+      - [ ] AC-7 — la fixture è invariata dopo l'apertura con l'app reale.
+
+      ## Blockers
+      None. Non eseguire test XCUITest: su questo Mac aprirebbero una richiesta di password.
+  - id: TASK-08
+    title: Wiki domains/folder-catalog - pagina di dominio del catalogo della cartella
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-06
+    body: |-
+      ## Objective
+      La pagina nuova `domains/folder-catalog` descrive il primo dominio con comportamento: che cos'è un'immagine, un file collegato, un altro elemento, e che cosa vuol dire cartella aperta.
+
+      ## Read
+      - `.claude/skills/archetipo-wiki/references/wiki-contract.md`, sezione *Domain and bounded-context model*.
+      - `Packages/Catalog/Sources/Catalog/FolderContents.swift`, `FolderSession.swift`, `Packages/Access/Sources/Access/FolderReader.swift`.
+      - *Regole di classificazione* e *Comportamento della cartella aperta* nel corpo del piano.
+
+      ## Change
+      - `docs/wiki/domains/folder-catalog.md` — nuovo.
+      - Non descrivere come esistenti identità, osservatore o ordinamenti: sono solo previsti.
+
+      ## Steps
+      1. Frontmatter: `type: domain`, `title: Catalogo della cartella`, `description`, `classification: candidate`, `status: generated`, nessun blocco `review`. `sources`: `Packages/Catalog` (application-domain), `Packages/Access` (integration), `App` (ui), `Tests/Fixtures/mixed-folder` (verification).
+      2. Scrivi in italiano gli otto marcatori: `purpose`, `language`, `ownership`, `contracts`, `flows`, `code`, `invariants`, `verification`.
+         - `contracts`: `FolderReading`, `FolderSession.open(_:)`.
+         - `flows`: apertura, ultima richiesta che vince, file rifiutato, cartella illeggibile, chiusura.
+         - `invariants`: distingui ciò che è imposto da test e lint da ciò che è solo intento.
+         - `verification`: i test per nome e il limite, cioè nessun test d'interfaccia automatico.
+      3. Collega [Mappa dei contesti](/architecture/context-map.md) e il [protocollo del sidecar](/decisions/xmp-sidecar-write-protocol.md).
+
+      ## Verify
+      - Run: `grep -c 'archetipo:wiki section=' docs/wiki/domains/folder-catalog.md`
+      - Expect: `8`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated domains/folder-catalog`
+      - Expect: nessun `E_CONFLICT`.
+
+      ## Done
+      - [ ] La pagina `domains/folder-catalog` è `generated` e documenta le regole di AC-3, AC-4, AC-5 e il confine di AC-7, con evidenza nel codice.
+
+      ## Blockers
+      None.
+  - id: TASK-09
+    title: Wiki engineering/code-map - comportamento di Access e Catalog, griglia condivisa e fixture
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-08
+    body: |-
+      ## Objective
+      La mappa del codice indica dove vivono lettura della cartella, classificazione, cartella aperta, griglia e comandi.
+
+      ## Read
+      - `docs/wiki/engineering/code-map.md` per intero.
+      - `docs/wiki/domains/folder-catalog.md`, da collegare invece di ripetere.
+      - Il codice sotto `App/`, `Packages/Access`, `Packages/Catalog` e `Packages/DesignSystem`.
+
+      ## Change
+      - `docs/wiki/engineering/code-map.md`, solo le affermazioni elencate nei passi.
+      - Non modificare a mano il blocco `review`: usa `archetipo wiki reset`. Non modificare a mano `index.md` e `log.md`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset engineering/code-map`
+      2. Aggiorna `description` e la frase «nessun dominio ha ancora comportamento».
+      3. Nella tabella aggiorna le righe Applicazione (finestra unica `Window`, `App/Commands/FolderCommands.swift`, delegato per il Dock), Catalogo cartella (con il collegamento a `domains/folder-catalog`), Accesso al filesystem e Interfaccia (`ImageGridView`).
+      4. In *Codice condiviso* aggiungi `ImageGridView` e correggi «nessun pacchetto dipende da un altro»: `Catalog` dipende da `Access`.
+      5. Nella `coverage`: `App` cita comandi e apertura; `Packages` resta `partial`, con nota aggiornata, perché cinque pacchetti su sette non hanno logica di dominio (`Metadata`, `Thumbnails`, `Work`, `DerivedCache` con il solo marcatore, `DesignSystem` con soli componenti).
+      6. In *Codice non mappato* aggiungi `Tests/Fixtures/`, materiale di prova condiviso dalle suite.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated engineering/code-map`
+      - Expect: nessun `E_CONFLICT`: la pagina è `generated`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding su `engineering/code-map`.
+
+      ## Done
+      - [ ] La pagina `engineering/code-map` riporta `state: generated` in `archetipo wiki status`.
+      - [ ] AC-7 — la pagina indica `Packages/Access` come unico punto che legge la cartella.
+
+      ## Blockers
+      None.
+  - id: TASK-10
+    title: Wiki architecture/context-map - primo candidato con evidenza di comportamento e prima dipendenza fra pacchetti
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-08
+    body: |-
+      ## Objective
+      La mappa dei contesti riconosce il catalogo della cartella come candidato con evidenza e la dipendenza di Catalog da Access.
+
+      ## Read
+      - `docs/wiki/architecture/context-map.md` per intero.
+      - `docs/wiki/domains/folder-catalog.md`, da collegare invece di ripetere.
+      - Il codice sotto `App/`, `Packages/Access`, `Packages/Catalog` e `Packages/DesignSystem`.
+
+      ## Change
+      - `docs/wiki/architecture/context-map.md`, solo le affermazioni elencate nei passi.
+      - Non modificare a mano il blocco `review`: usa `archetipo wiki reset`. Non modificare a mano `index.md` e `log.md`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset architecture/context-map`
+      2. Aggiorna `description` e il paragrafo iniziale di *Contesti*: il catalogo è il primo candidato con comportamento; nessun contesto delimitato è dimostrato.
+      3. Aggiorna le righe Catalogo cartella (enumerazione, filtro per tipo e conteggi esistono; identità, osservazione e ordinamenti no), Accesso al filesystem (sola lettura della cartella) e Interfaccia (griglia con segnaposto).
+      4. In *Relazioni* descrivi la dipendenza di `Catalog` dal protocollo `FolderReading` di `Access` in linguaggio semplice, senza assegnare un nome di relazione DDD.
+      5. Collega `domains/folder-catalog` e controlla che *Incertezze* non lo dia ancora per privo di evidenza.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated architecture/context-map`
+      - Expect: nessun `E_CONFLICT`: la pagina è `generated`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding su `architecture/context-map`.
+
+      ## Done
+      - [ ] La pagina `architecture/context-map` riporta `state: generated` in `archetipo wiki status`.
+      - [ ] AC-3, AC-7 — la pagina distingue ciò che il catalogo fa oggi da ciò che è solo previsto.
+
+      ## Blockers
+      None.
+  - id: TASK-11
+    title: Wiki overview - prima funzione di prodotto e NSCollectionView nel prodotto
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-08
+    body: |-
+      ## Objective
+      La panoramica dice che l'app apre una cartella e ne elenca le immagini, e non la descrive più come una finestra vuota.
+
+      ## Read
+      - `docs/wiki/overview.md` per intero.
+      - `docs/wiki/domains/folder-catalog.md`, da collegare invece di ripetere.
+      - Il codice sotto `App/`, `Packages/Access`, `Packages/Catalog` e `Packages/DesignSystem`.
+
+      ## Change
+      - `docs/wiki/overview.md`, solo le affermazioni elencate nei passi.
+      - Non modificare a mano il blocco `review`: usa `archetipo wiki reset`. Non modificare a mano `index.md` e `log.md`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset overview`
+      2. Aggiorna `description` e l’inizio di *Stack*: esiste la prima funzione di prodotto; quattro pacchetti hanno ancora il solo marcatore.
+      3. In *Scopo del sistema* correggi «il repository non contiene codice applicativo».
+      4. Nella tabella aggiorna Interfaccia (`NSCollectionView` in `ImageGridView`, `Window` invece di `WindowGroup`), Identità dei file (esiste un catalogo, ma senza identità) e Test (le suite provano anche comportamento).
+      5. In *Ambito della mappa* correggi l’affermazione che non esistono pagine di dominio e collega `domains/folder-catalog`.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated overview`
+      - Expect: nessun `E_CONFLICT`: la pagina è `generated`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding su `overview`.
+
+      ## Done
+      - [ ] La pagina `overview` riporta `state: generated` in `archetipo wiki status`.
+      - [ ] AC-1, AC-5 — la pagina descrive l'apertura della cartella e la griglia di sole immagini.
+
+      ## Blockers
+      None.
+  - id: TASK-12
+    title: Wiki operations/development - fixture versionata, regola di lint sul filesystem e suite con comportamento
+    type: Impl
+    status: TODO
+    dependencies:
+      - TASK-08
+    body: |-
+      ## Objective
+      La pagina operativa spiega la fixture, la nuova regola di lint e che cosa provano oggi le suite.
+
+      ## Read
+      - `docs/wiki/operations/development.md` per intero.
+      - `docs/wiki/domains/folder-catalog.md`, da collegare invece di ripetere.
+      - Il codice sotto `App/`, `Packages/Access`, `Packages/Catalog` e `Packages/DesignSystem`.
+
+      ## Change
+      - `docs/wiki/operations/development.md`, solo le affermazioni elencate nei passi.
+      - Non modificare a mano il blocco `review`: usa `archetipo wiki reset`. Non modificare a mano `index.md` e `log.md`.
+
+      ## Steps
+      1. `archetipo wiki --project-root /Users/gia/iMAGE_Surfer reset operations/development`
+      2. Nel punto *Lint* descrivi `filesystem_only_in_access`: che cosa respinge, dove non si applica (`Packages/Access` e le directory `Tests/`) e come procedere quando una spec deve leggere file altrove.
+      3. In *Test previsti* correggi «provano il collegamento di ogni modulo»: `AccessTests`, `CatalogTests` e `DesignSystemTests` provano comportamento.
+      4. Documenta `Tests/Fixtures/mixed-folder/`: scopo, rinvio a `Tests/Fixtures/README.md`, eccezione in `.gitignore`, ripristino di `.DS_Store`.
+      5. Documenta il controllo manuale `open -a "<app>" <cartella>`, e che XCUITest non è ancora introdotto e su questo Mac chiede l’autenticazione dell’utente.
+
+      ## Verify
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated operations/development`
+      - Expect: nessun `E_CONFLICT`: la pagina è `generated`.
+      - Run: `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate`
+      - Expect: `ok: true`, nessun finding su `operations/development`.
+
+      ## Done
+      - [ ] La pagina `operations/development` riporta `state: generated` in `archetipo wiki status`.
+      - [ ] AC-7 — la regola di lint che impone il confine è documentata con il suo ambito.
+
+      ## Blockers
+      None.
+  - id: TASK-13
+    title: Gate finale - lint, test, build universale, controllo negativo del confine, Wiki, clone pulito e tutti i task DONE
+    type: Test
+    status: TODO
+    dependencies:
+      - TASK-01
+      - TASK-02
+      - TASK-03
+      - TASK-04
+      - TASK-05
+      - TASK-06
+      - TASK-07
+      - TASK-08
+      - TASK-09
+      - TASK-10
+      - TASK-11
+      - TASK-12
+    body: |-
+      ## Objective
+      Ogni criterio da AC-1 ad AC-7 ha la sua evidenza sul commit di chiusura. Solo dopo, con tutti i task `DONE`, la spec va in revisione.
+
+      ## Read
+      - *Mappa delle evidenze di accettazione* nel corpo del piano.
+      - `docs/wiki/operations/development.md`, *Gate di chiusura di una spec*.
+
+      ## Change
+      - Nessun file di codice. Solo `index.md` e `log.md` della Wiki, scritti dalla CLI, e i commit su `main` (nessun ramo dedicato).
+
+      ## Steps
+      1. **Controllo negativo di AC-7:** crea `App/Sonda.swift` con `import Foundation` e `let sonda = FileManager.default`, esegui `Scripts/lint.sh`, poi elimina la sonda.
+      2. **Wiki:** `archetipo wiki --project-root /Users/gia/iMAGE_Surfer catalog`, poi `archetipo wiki --project-root /Users/gia/iMAGE_Surfer status --require-generated domains/folder-catalog engineering/code-map architecture/context-map overview operations/development` e `archetipo wiki --project-root /Users/gia/iMAGE_Surfer validate --profile bootstrap`.
+      3. **Commit** su `main` di codice, fixture, mockup e Wiki. `git status --short` non deve mostrare altri file della spec.
+      4. **Verifica completa da un clone pulito**, che prova anche la presenza del `.DS_Store` della fixture. I tre gruppi usano directory di build diverse e girano insieme; salva ed esegui con `bash`:
+         ```bash
+         D=$(mktemp -d); echo "$D"; git clone -q /Users/gia/iMAGE_Surfer "$D/s"; cd "$D/s" || exit 1
+         Scripts/lint.sh > "$D/lint.log" 2>&1 & lint=$!
+         (Scripts/build-and-test.sh packages-build && Scripts/build-and-test.sh packages-test) > "$D/packages.log" 2>&1 & packages=$!
+         (Scripts/build-and-test.sh app-build && Scripts/build-and-test.sh app-universal) > "$D/app.log" 2>&1 & app=$!
+         wait $lint; echo "lint=$?"; wait $packages; echo "pacchetti=$?"; wait $app; echo "app=$?"
+         grep -hE 'Test run with|==> app|error:|Lint:' "$D"/*.log
+         ```
+         Se i tre esiti sono 0, elimina la directory temporanea stampata da `echo "$D"`.
+      5. **CI:** chiedi all'utente la conferma esplicita, poi `git push origin main` e attendi il job `CI` sul commit di chiusura. È la sola prova con Xcode 16.
+      6. Segna questo task `DONE` con `archetipo task done US-006 TASK-13`.
+      7. `archetipo spec show US-006 | jq -r '.data.tasks[] | "\(.id) \(.status)"'` da `/Users/gia/iMAGE_Surfer`. Se un task è ancora `TODO`, fermati.
+      8. Solo allora `archetipo spec review US-006`, con la sequenza di osservazione di TASK-07.
+
+      ## Verify
+      - Run: i comandi dei passi 1, 2, 4, 5 e 7.
+      - Expect:
+        - passo 1: uscita 1, con `App/Sonda.swift` e `filesystem_only_in_access`; dopo l'eliminazione, uscita 0;
+        - passo 2: nessun `E_CONFLICT`, `ok: true`, nessun finding sulle cinque pagine;
+        - passo 4: `lint=0`, `pacchetti=0`, `app=0`; sette suite passate, con 5 test in `Access`, 10 in `Catalog` e 3 in `DesignSystem`; binario `x86_64` e `arm64`;
+        - passo 5: job `CI` `success` sul commit di chiusura;
+        - passo 7: 13 righe `DONE`.
+
+      ## Done
+      - [ ] AC-1, AC-2 — test di `FolderSession` verdi, prove di TASK-07 superate, gesti nella sequenza di revisione.
+      - [ ] AC-3, AC-4, AC-5 — test sulla fixture e sulla griglia verdi dal clone pulito.
+      - [ ] AC-6 — conteggi senza immagini provati, stato vuoto nella sequenza di revisione.
+      - [ ] AC-7 — impronte invariate e regola di lint provata anche in negativo.
+      - [ ] Tutti i task, compreso questo, sono `DONE` prima di `archetipo spec review`.
+
+      ## Blockers
+      Il push su `origin/main` richiede la conferma esplicita dell'utente.
